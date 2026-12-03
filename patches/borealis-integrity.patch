@@ -414,12 +414,12 @@ index 4aaee29..134712d 100644
          if (view)
 diff --git a/library/lib/core/integrity.cpp b/library/lib/core/integrity.cpp
 new file mode 100644
-index 0000000..ef8d685
+index 0000000..1111111
 --- /dev/null
 +++ b/library/lib/core/integrity.cpp
-@@ -0,0 +1,416 @@
+@@ -0,0 +1,427 @@
 +/*
-+    VidFox patch (patches/borealis-integrity.patch). See integrity.hpp.
++    KazumiNX patch (patches/borealis-integrity.patch). See integrity.hpp.
 +*/
 +
 +#include <algorithm>
@@ -794,6 +794,17 @@ index 0000000..ef8d685
 +        }
 +    }
 +    pendingRefocus = false;
++
++    // The full walk costs O(views): 3-8 ms per frame for 150-460 views on the Switch, a third
++    // to half of a 60 fps frame, every frame. viewDestroyed already clears borealis' pointers the
++    // moment a view dies, so the walk is only a safety net: run it twice a second, or right away
++    // when the focus points at a deleted view. Tests (ABORT) still check every frame.
++    static Time lastFull = 0;
++    Time now            = getCPUTimeUsec();
++    bool focusDangling  = Application::currentFocus && !isLive(Application::currentFocus);
++    if (mode != Mode::ABORT && !focusDangling && now - lastFull < 500000)
++        return;
++    lastFull = now;
 +
 +    Time start = getCPUTimeUsec();
 +    auto list  = check(mode == Mode::REPAIR);

@@ -30,7 +30,10 @@ pages (推荐, 搜索, 收藏, 历史, 下载, 设置; no 每日放送) with dif
 - Subscription (设置 tab): a URL to a LibreTV / MoonTV `config.json` (`api_site`), a TVBox
   config (`sites`, type 1 only), a plain `[{name, api}]`, or their Base58 / Base64 encoding;
   saved as `vod_sites.json` in the data folder (a file put there by hand works too). There is
-  no built-in list; 清除订阅 empties it.
+  no built-in list; 清除订阅 empties it. Every `.txt` file in the app's `rules` folder (any name)
+  is also parsed as a config (whole file first, then one config per line) and merged into the site
+  list, deduped by API; the app's own text files (logs, saved URLs) are skipped. 读取本地 TXT 源
+  re-reads them without a network fetch; 清除订阅 keeps the file sources.
 - 推荐 and the info on the detail page come from Douban (`rust/src/douban.rs`):
   `m.douban.com/rexxar/api/v2/subject/recent_hot/{movie|tv}` lists (热门 / 最新 / 高分 / 冷门佳片 /
   华语 / 欧美 / 韩国 / 日本; 综合 / 国产剧 / 欧美剧 / 日剧 / 韩剧 / 动画 / 纪录片 / 综艺), `…/movie/{id}`
@@ -75,6 +78,13 @@ pages (推荐, 搜索, 收藏, 历史, 下载, 设置; no 每日放送) with dif
 - 历史: watch history as poster cards (source badge, episode and position, progress bar on the cover) with resume position; "继续观看" on the episode list.
 - 下载: offline download of HLS (every segment, AES key and init map saved, playlist rewritten
   to local paths) and MP4. Pause / resume / delete, survives restarts, played back offline.
+  `player::offline_playlist` marks its `PlayRequest.offline`; `player::play` never falls back to
+  an online resolve for those. Missing files report "下载文件不存在" instead of silently trying
+  the dead source. Saved `file` paths can be stale (102 of 133 still pointed at
+  `sdmc:/switch/KazumiNX/downloads/…` after the rename): `download::load` rebases paths outside the
+  current data folder onto `task_dir`, and every lookup (`local_file_for`, `find_done_episode`
+  used by 继续观看, `first_done_of`, `repair_local_file`) goes through `playable_at`, which falls
+  back to `video.ts` / `video.mp4` in the task folder and saves the repaired path.
 - 规则: enable / disable sources, update rules from GitHub. 检测并测速 (`check.rs`) searches test
   titles in tiers: fixed long-running titles, this season's 3 most watched (Bangumi calendar),
   words common in titles (第二季 / 少女 / 世界 / 物语; any result will do), for 采集站 the latest
@@ -84,6 +94,13 @@ pages (推荐, 搜索, 收藏, 历史, 下载, 设置; no 每日放送) with dif
   JS-only stubs are reported as such (`engine::dead_page`), not as "no results". Only "fail"
   disables a source; "unknown" (nothing found at all, usually a stale search rule) keeps its
   state and last speed.
+- `下载全部规则（含已弃用）` toggle (规则 tab): a normal update only fetches the names in
+  `index.json`; upstream KazumiRules marks dead rules `deprecated` and leaves them out of it (68
+  of 86 files; only 11 active as of 2026-12-03). With the toggle on, `rule::update_from_repo_all`
+  lists the repository through `https://api.github.com/repos/<owner>/<repo>/contents` and
+  downloads every `.json` (including deprecated ones), restoring the old ~70 sources. GitHub only
+  (raw hosts have no directory listing); the unauthenticated API allows 60 requests/hour. Many
+  restored rules are dead, so re-run 检测并测速 afterwards.
   失效源黑名单 (`rule_blacklist.json`, `rule::blacklist_*`): a check puts sources whose site is gone
   on it (`check::site_gone`: domain does not resolve, parked / for-sale page, search page 404 /
   410; not refused connections, timeouts, TLS resets, 403 / 429 or browser checks, which can be
@@ -171,6 +188,14 @@ connections per app, shared by curl and mpv, and past that every HTTPS request f
 since ffmpeg links the same mbedTLS. devkitPro's switch-mbedtls is 2.28 (TLS 1.2 only), and
 some hosts refuse TLS 1.2 now.
 
+Its 2.28 headers are also in `portlibs/include`, which `switchvars.sh` puts in `CPPFLAGS`, ahead
+of anything passed as `--extra-cflags`. Both scripts therefore put `-I library/mbedtls-switch/include`
+at the front of `CPPFLAGS`. Until 2026-12-03 the ffmpeg script did not: `tls_mbedtls.c` was
+compiled with 2.28 struct layouts (ssl_context 0x1d8, x509_crt 0x268) and linked with 3.6 (0x238,
+0x2e8), corrupting the heap on every https connection; playback crashed in `tls_close` on seeks.
+To check a build, compare the field offsets in `llvm-objdump --disassemble-symbols=tls_close
+build-switch/VidFox.elf` (`ca_cert` must be at 0x990, `own_cert` at 0xc78) with the 3.6 sizes.
+
 The core is a Rust crate (`rust/`), built for the Switch with nightly cargo and `-Zbuild-std`.
 Once, build the image that adds that toolchain to devkitA64:
 
@@ -198,15 +223,19 @@ tools/run_mac.sh
 `tools/run_mac.sh` applies `patches/borealis-desktop-keys.patch` (keyboard stand-ins for X/Y/L/R/ZL/ZR)
 to the borealis submodule. `patches/borealis-switch-sockets.patch` (16 BSD sessions, 1 MB TCP
 receive windows for faster downloads) is already applied in `library/borealis`; reapply it with
-`git -C library/borealis apply ../../patches/borealis-switch-sockets.patch` after updating borealis. `patches/borealis-focus-safety.patch` (Box::removeView forgets the removed child as the remembered focus target; without it, navigating back into a list that lost its last-focused row crashes) is also applied in the tree; re-apply it after updating borealis. `patches/borealis-pop-focus.patch` (popActivity moves focus out of the activity it closes when the focus-stack restore left it there; without it the focus pointed into the freed page and the next button press crashed in `handleAction`, seen 2026-12-01 after leaving a detail page) is applied the same way. `log.txt` from the previous run is kept as `log_prev.txt`.
+`git -C library/borealis apply ../../patches/borealis-switch-sockets.patch` after updating borealis. `patches/borealis-focus-safety.patch` (Box::removeView forgets the removed child as the remembered focus target; without it, navigating back into a list that lost its last-focused row crashes) is also applied in the tree; re-apply it after updating borealis. `patches/borealis-pop-focus.patch` (popActivity moves focus out of the activity it closes when the focus-stack restore left it there; without it the focus pointed into the freed page and the next button press crashed in `handleAction`, seen 2026-12-01 after leaving a detail page) is applied the same way. `log.txt` from the previous run is kept as `log_prev.txt`; it is
+line-buffered (borealis never flushes on the Switch, so a crash used to lose the last few KB).
+`crash_last.txt` starts with an `app:` line naming the build, to symbolize against the right .elf.
 `patches/borealis-integrity.patch` (apply after the others) makes borealis' hidden pointers safe:
 a registry of live views/activities (`brls::Integrity`); `~View` clears every pointer to the view
 (current focus, focus stack, deletion pool, the parent's last-focused child, TabFrame's active tab,
 touch/mouse responders); the focus stack stays paired with the activity stack (null entries);
 the deletion pool no longer double-deletes (its de-dup used `binary_search` on an unsorted deque)
 or iterates while being modified; `handleAction` survives listeners that delete their own view or
-add actions. Every main-loop iteration `Integrity::frameCheck()` walks all of that state and logs
-`integrity: …` errors (and repairs them) if anything still dangles; a healthy log has none.
+add actions. `Integrity::frameCheck()` walks all of that state and logs `integrity: …` errors
+(and repairs them) if anything still dangles; a healthy log has none. The walk costs 3-8 ms for
+150-460 views on the Switch, so it runs twice a second (every frame in ABORT mode, i.e. the UI
+tests), or at once when the focus points at a deleted view.
 
 UI hidden-state tests (macOS build; `--uitest` also works on the Switch):
 

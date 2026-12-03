@@ -226,6 +226,21 @@ pub unsafe extern "C" fn kz_rules_update(url: *const c_char, err: *mut *mut c_ch
     }
 }
 
+/// Downloads every rule file in a GitHub repository (including deprecated ones). Number of
+/// rules updated, or -1 with `*err` set.
+#[no_mangle]
+pub unsafe extern "C" fn kz_rules_update_all(url: *const c_char, err: *mut *mut c_char) -> c_int {
+    match rule::update_from_repo_all(&arg(url)) {
+        Ok(n) => n,
+        Err(e) => {
+            if !err.is_null() {
+                *err = ret(e);
+            }
+            -1
+        }
+    }
+}
+
 // ---------- engine ----------------------------------------------------------------------------
 
 fn with_rule<T>(name: &str, f: impl FnOnce(&rule::Rule) -> Result<T, String>) -> Result<T, String> {
@@ -451,6 +466,16 @@ pub extern "C" fn kz_settings_set_skip_ads(on: bool) {
 }
 
 #[no_mangle]
+pub extern "C" fn kz_settings_rule_all() -> bool {
+    stores::rule_all()
+}
+
+#[no_mangle]
+pub extern "C" fn kz_settings_set_rule_all(on: bool) {
+    stores::set_rule_all(on);
+}
+
+#[no_mangle]
 pub extern "C" fn kz_settings_set_download_workers(n: c_int) {
     stores::set_download_workers(n.max(1) as u32);
 }
@@ -615,6 +640,13 @@ pub unsafe extern "C" fn kz_vod_subscribe(url: *const c_char, err: *mut *mut c_c
 #[no_mangle]
 pub extern "C" fn kz_vod_reset() -> c_int {
     vod::clear() as c_int
+}
+
+/// Re-reads every .txt source file in the app's `rules` folder and merges them with the cached
+/// subscription. Returns the site count.
+#[no_mangle]
+pub extern "C" fn kz_vod_reload_sources() -> c_int {
+    vod::reload_file_sites() as c_int
 }
 
 // ---------- Bangumi -----------------------------------------------------------------------------

@@ -42,6 +42,7 @@ bool kz_rules_is_enabled(const char* name);
 void kz_rules_set_enabled(const char* name, bool on);
 char* kz_rules_repo(void);
 int kz_rules_update(const char* url, char** err);
+int kz_rules_update_all(const char* url, char** err);
 
 char* kz_engine_search(const char* rule, const char* keyword);
 char* kz_engine_chapters(const char* rule, const char* detailUrl);
@@ -95,6 +96,7 @@ char* kz_vod_sites(void);
 char* kz_vod_subscription(void);
 int kz_vod_subscribe(const char* url, char** err);
 int kz_vod_reset(void);
+int kz_vod_reload_sources(void);
 char* kz_bgm_subject(int64_t id, const char* name);
 char* kz_bgm_trending(int64_t offset, char** err);
 char* kz_bgm_calendar(char** err);
@@ -136,6 +138,8 @@ char* kz_debug_ads(const char* url, const char* referer);
 void kz_settings_set_skip_ads(bool on);
 bool kz_settings_fast_scale(void);  // cheap video scaling (saves power)
 void kz_settings_set_fast_scale(bool on);
+bool kz_settings_rule_all(void);  // update rules from every file in the repo, not just index.json
+void kz_settings_set_rule_all(bool on);
 bool kz_page_toggle_favorite(uint64_t id);
 char* kz_page_episode_status(uint64_t id);
 char* kz_page_downloads(uint64_t id);

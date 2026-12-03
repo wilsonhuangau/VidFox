@@ -23,6 +23,11 @@ docker run --rm -v "$PWD":/src -w /src devkitpro/devkita64 bash -euo pipefail -c
   OUT=/src/library/ffmpeg-switch
   MBED=/src/library/mbedtls-switch
   [ -f $MBED/lib/libmbedtls.a ] || { echo "run tools/build_curl_switch.sh first"; exit 1; }
+  # Our headers must come before switchvars.sh'"'"'s -I portlibs/include, which holds mbedTLS 2.28:
+  # --extra-cflags lands after CPPFLAGS, so before this fix tls_mbedtls.c was compiled against
+  # 2.28 struct layouts and linked with 3.6 (smaller ssl/x509 structs than 3.6 writes into: heap
+  # corruption on every https connection, crashing in tls_close on seek; 2026-12-03).
+  export CPPFLAGS="-I$MBED/include ${CPPFLAGS:-}"
   ./configure --prefix=$OUT --enable-gpl --enable-version3 --disable-shared --enable-static \
     --cross-prefix=aarch64-none-elf- --enable-cross-compile \
     --arch=aarch64 --cpu=cortex-a57 --target-os=horizon --enable-pic \

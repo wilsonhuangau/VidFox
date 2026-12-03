@@ -16,6 +16,7 @@ use crate::engine::{self, VideoSource};
 use crate::host::{self, info};
 use crate::pool;
 use crate::rule::{self, Rule};
+use crate::storage;
 use crate::stores;
 use crate::sync::{Lazy, Mutex};
 
@@ -36,6 +37,8 @@ pub struct PlayRequest {
     pub road: i32,
     pub items: Vec<PlayItem>,
     pub index: i32,
+    /// Offline playlist: never fall back to an online resolve when a local file is missing.
+    pub offline: bool,
 }
 
 pub type ResolveFn = fn(&Rule, &str) -> Result<VideoSource, String>;
@@ -83,8 +86,15 @@ impl Player {
         st.pending = None;
         let item = st.req.items[i].clone();
         let title = format!("{}  {}{}", st.req.title, item.name, if item.local.is_empty() { "" } else { "（本地）" });
-        // Prefer a finished download even when browsing online.
-        let local = if item.local.is_empty() { download::local_file_for_episode(&st.req.rule, &item.url, &st.req.title, &item.name) } else { item.local.clone() };
+        // Prefer a finished download even when browsing online. A stale saved path must not
+        // silently turn an offline playlist into an online resolve (the source may be gone).
+        let mut local = if item.local.is_empty() { download::local_file_for_episode(&st.req.rule, &item.url, &st.req.title, &item.name) } else { item.local.clone() };
+        if st.req.offline && !local.is_empty() && !storage::file_exists(&local) {
+            local = download::local_file_for_episode(&st.req.rule, &item.url, &st.req.title, &item.name);
+        }
+        if st.req.offline && local.is_empty() {
+            return json!({ "title": title, "status": "下载文件不存在，请重新下载这一集", "stop": true });
+        }
         let start = stores::history_position_for(&item.url);
         if !local.is_empty() {
             download::stop_playing(&st.playing);
@@ -213,11 +223,22 @@ pub fn offline_playlist(task_id: &str, same_rule: bool) -> Result<PlayRequest, S
     }
     let mut items = Vec::new();
     let mut index = 0;
+    let mut selected = false;
     for t in tasks.iter().filter(|t| t.title == sel.title && t.state == download::DONE && (!same_rule || t.rule_name == sel.rule_name)) {
+        // The saved path can be stale after a data-folder rename or an older build: find the
+        // actual video in the task folder instead of handing an empty local path to the player.
+        let local = download::repair_local_file(&t.id);
+        if local.is_empty() {
+            continue;
+        }
         if t.id == task_id {
             index = items.len();
+            selected = true;
         }
-        items.push(PlayItem { name: t.episode_name.clone(), url: t.episode_url.clone(), local: t.local_file.clone() });
+        items.push(PlayItem { name: t.episode_name.clone(), url: t.episode_url.clone(), local });
+    }
+    if !selected || items.is_empty() {
+        return Err(String::from("下载文件不存在，可能已被移走，请重新下载这一集"));
     }
     // History needs the source's detail page: the task's own, else the source this anime was
     // last opened with or watched on (downloads made before tasks recorded it).
@@ -234,7 +255,7 @@ pub fn offline_playlist(task_id: &str, same_rule: bool) -> Result<PlayRequest, S
             road = h.road_index;
         }
     }
-    Ok(PlayRequest { rule: sel.rule_name.clone(), title: sel.title.clone(), detail_url, road, items, index: index as i32 })
+    Ok(PlayRequest { rule: sel.rule_name.clone(), title: sel.title.clone(), detail_url, road, items, index: index as i32, offline: true })
 }
 
 // ---------- handles -----------------------------------------------------------------------------

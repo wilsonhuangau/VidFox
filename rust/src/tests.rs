@@ -93,6 +93,27 @@ fn wait_until(what: &str, mut f: impl FnMut() -> bool) {
     }
 }
 
+// vod::STORE is process-global: the tests that change it must not run at the same time.
+static VOD_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+fn base58_encode(bytes: &[u8]) -> String {
+    const A: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    let mut digits: Vec<u8> = vec![];
+    for &byte in bytes {
+        let mut carry = byte as u32;
+        for d in digits.iter_mut() {
+            carry += (*d as u32) << 8;
+            *d = (carry % 58) as u8;
+            carry /= 58;
+        }
+        while carry > 0 {
+            digits.push((carry % 58) as u8);
+            carry /= 58;
+        }
+    }
+    digits.iter().rev().map(|&d| A[d as usize] as char).collect()
+}
+
 fn site_rule(name: &str, base: &str) -> Rule {
     Rule {
         name: name.into(),
@@ -946,6 +967,7 @@ fn player_req(title: &str, detail: &str) -> player::PlayRequest {
         road: 0,
         items: (1..=3).map(|i| player::PlayItem { name: format!("第{i}集"), url: format!("{title}/ep{i}"), local: String::new() }).collect(),
         index: 0,
+        offline: false,
     }
 }
 
@@ -1024,7 +1046,12 @@ fn offline_playback_records_history() {
     download::enqueue_from("OfflineTestRule", "https://src/detail-C", "offline-C", "第2集", "offline-C/ep2");
     let ids: Vec<String> = download::tasks().into_iter().filter(|t| t.title == "offline-C").map(|t| t.id).collect();
     for id in &ids {
-        download::test_finish(id, "/sd/x/video.ts");
+        let t = download::tasks().into_iter().find(|t| t.id == *id).unwrap();
+        let dir = download::task_dir(&t);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = format!("{dir}/video.ts");
+        storage::write_file(&file, b"video");
+        download::test_finish(id, &file);
     }
     let req = player::offline_playlist(&ids[1], true).unwrap();
     assert_eq!(req.detail_url, "https://src/detail-C");
@@ -1037,8 +1064,13 @@ fn offline_playback_records_history() {
 
     // Old downloads (no detail recorded) fall back to the remembered source.
     download::enqueue("OfflineTestRule", "offline-D", "第1集", "offline-D/ep1");
-    let id = download::tasks().into_iter().find(|t| t.title == "offline-D").unwrap().id;
-    download::test_finish(&id, "/sd/y/video.ts");
+    let t = download::tasks().into_iter().find(|t| t.title == "offline-D").unwrap();
+    let dir = download::task_dir(&t);
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = format!("{dir}/video.ts");
+    storage::write_file(&file, b"video");
+    download::test_finish(&t.id, &file);
+    let id = t.id;
     assert!(player::offline_playlist(&id, true).unwrap().detail_url.is_empty());
     stores::anime_remember_source("offline-D", "OfflineTestRule", "https://src/detail-D", "D");
     assert_eq!(player::offline_playlist(&id, true).unwrap().detail_url, "https://src/detail-D");
@@ -1051,6 +1083,40 @@ fn offline_playback_records_history() {
     for id in ids.iter().chain([&id]) {
         download::remove(id);
     }
+}
+
+#[test]
+fn offline_playback_repairs_stale_path_and_never_resolves_online() {
+    init();
+    // The rule is gone (dead source / rule list updated), but the downloaded video is still here.
+    download::enqueue_from("GoneRule", "https://gone.example/detail", "offline-stale", "第1集", "stale/ep1");
+    let t = download::tasks().into_iter().find(|t| t.title == "offline-stale").unwrap();
+    let dir = download::task_dir(&t);
+    std::fs::create_dir_all(&dir).unwrap();
+    let real = format!("{dir}/video.ts");
+    storage::write_file(&real, b"video");
+    // A saved path from before the KazumiNX -> VidFox data-folder rename.
+    download::test_finish(&t.id, "/sdmc/old/KazumiNX/downloads/x/video.ts");
+
+    let req = player::offline_playlist(&t.id, false).unwrap();
+    assert!(req.offline, "offline playlist must be marked as such");
+    assert_eq!(req.items[0].local, real, "the stale path must be repaired");
+    let p = player::Player::new(req, fake_resolve);
+    let v = p.play(0, 0.0, 0.0);
+    assert_eq!(v["load"]["url"], real);
+    assert!(v["status"].as_str().unwrap().is_empty(), "must not fall back to an online resolve");
+    download::remove(&t.id);
+}
+
+#[test]
+fn offline_playlist_reports_a_missing_file() {
+    init();
+    download::enqueue("GoneRule2", "offline-missing", "第1集", "missing/ep1");
+    let t = download::tasks().into_iter().find(|t| t.title == "offline-missing").unwrap();
+    download::test_finish(&t.id, "/no/such/video.ts");
+    let err = player::offline_playlist(&t.id, false).unwrap_err();
+    assert!(err.contains("下载文件不存在"), "{err}");
+    download::remove(&t.id);
 }
 
 // ---------- rule check ------------------------------------------------------------------------
@@ -1347,6 +1413,7 @@ fn hls_ads_left_out_of_downloads_and_playback() {
 #[test]
 fn vod_subscription_formats() {
     init();
+    let _g = VOD_TEST_LOCK.lock().unwrap();
     // LibreTV / MoonTV config.json
     let a = vod::parse_config(r#"{"cache_time":7200,"api_site":{"lz":{"api":"https://a.example/api.php/provide/vod","name":"量子"},
         "js":{"api":"https://b.example/x.js","name":"脚本源"}}}"#.as_bytes()).unwrap();
@@ -1360,29 +1427,50 @@ fn vod_subscription_formats() {
     // plain array, and a Base58 / Base64 encoded config (MoonTV hands those out)
     let json = r#"[{"name":"N","api":"https://n.example/api.php/provide/vod"}]"#;
     assert_eq!(vod::parse_config(json.as_bytes()).unwrap()[0].name, "N");
-    let b58 = {
-        const A: &[u8] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
-        let mut digits: Vec<u8> = vec![];
-        for &byte in json.as_bytes() {
-            let mut carry = byte as u32;
-            for d in digits.iter_mut() {
-                carry += (*d as u32) << 8;
-                *d = (carry % 58) as u8;
-                carry /= 58;
-            }
-            while carry > 0 {
-                digits.push((carry % 58) as u8);
-                carry /= 58;
-            }
-        }
-        digits.iter().rev().map(|&d| A[d as usize] as char).collect::<String>()
-    };
+    let b58 = base58_encode(json.as_bytes());
     assert_eq!(vod::parse_config(b58.as_bytes()).unwrap()[0].api, "https://n.example/api.php/provide/vod");
     assert!(vod::parse_config(b"<html>nope</html>").is_err());
     assert!(vod::parse_config(r#"{"api_site":{}}"#.as_bytes()).unwrap_err().contains("没有可用"));
     // nothing is built in
     let _ = vod::clear();
     assert!(vod::sites().is_empty());
+}
+
+#[test]
+fn vod_local_txt_sources_merge_with_subscription() {
+    init();
+    let _g = VOD_TEST_LOCK.lock().unwrap();
+    let dir = storage::data_path("rules");
+    std::fs::create_dir_all(&dir).unwrap();
+    let a = format!("{dir}/a-sources.txt");
+    let b = format!("{dir}/我的订阅.txt");  // any file name works
+    let _ = std::fs::remove_file(&a);
+    let _ = std::fs::remove_file(&b);
+    let _ = vod::clear();
+
+    // A Base58 config dropped into the rules folder as a .txt file is read on its own.
+    let local = r#"[{"name":"Local","api":"https://local.example/api.php/provide/vod"}]"#;
+    std::fs::write(&a, format!("{}\n", base58_encode(local.as_bytes()))).unwrap();
+    assert_eq!(vod::reload_file_sites(), 1);
+    assert_eq!(vod::sites()[0].name, "Local");
+
+    // Several files are all merged, and a file may hold one config per line.
+    let idx = route("/vod-merge/index.json", r#"[{"name":"Net","api":"https://net.example/api.php/provide/vod"}]"#);
+    let second = r#"[{"name":"Second","api":"https://second.example/api.php/provide/vod"}]"#;
+    std::fs::write(&b, base58_encode(second.as_bytes())).unwrap();
+    assert_eq!(vod::subscribe(&idx).unwrap(), 3);
+    let names: Vec<String> = vod::sites().iter().map(|x| x.name.clone()).collect();
+    assert!(names.contains(&String::from("Net")) && names.contains(&String::from("Local")) && names.contains(&String::from("Second")));
+
+    // Same API in the file as in the subscription: no duplicate.
+    let _ = std::fs::remove_file(&b);
+    let dup = r#"[{"name":"Alias","api":"https://net.example/api.php/provide/vod"}]"#;
+    std::fs::write(&a, base58_encode(dup.as_bytes())).unwrap();
+    assert_eq!(vod::reload_file_sites(), 1);
+
+    // Clearing the subscription keeps the file sources; deleting the file removes them.
+    let _ = std::fs::remove_file(&a);
+    assert_eq!(vod::clear(), 0);
 }
 
 #[test]
@@ -1508,4 +1596,92 @@ fn rule_repo_defaults_to_kazumi() {
     let _ = std::fs::remove_file(storage::data_path("rules_repo.txt"));
     assert_eq!(rule::repo(), rule::DEFAULT_REPO);
     assert_eq!(rule::repo_base(&rule::repo()), "https://raw.githubusercontent.com/Predidit/KazumiRules/main/");
+}
+
+#[test]
+fn rule_repo_address_normalization() {
+    assert_eq!(rule::normalize_repo_url("github.com/Predidit/KazumiRules"), rule::DEFAULT_REPO);
+    assert_eq!(rule::normalize_repo_url("  https://github.com/o/r/  "), "https://github.com/o/r");
+    assert_eq!(rule::normalize_repo_url("http://x.example/rules/"), "http://x.example/rules");
+}
+
+#[test]
+fn rule_repo_update_saves_address_and_blank_uses_it() {
+    init();
+    rule::load("", &storage::data_path("rules-settings-test"));  // the app loads the user dir at startup
+    let index = route("/repo-settings/index.json", r#"[{"name":"RepoSettings"}]"#);
+    let base = index.trim_end_matches("/index.json").to_string();
+    route("/repo-settings/RepoSettings.json",
+          r#"{"name":"RepoSettings","version":"1","searchURL":"u","searchList":"l","chapterRoads":"r"}"#);
+
+    // Typing an address downloads the rules and remembers the address.
+    assert_eq!(rule::update_from_repo(&base).unwrap(), 1);
+    assert_eq!(rule::repo(), base);
+    assert!(rule::find("RepoSettings").is_some());
+
+    // Reopening with a blank answer uses the saved address, not the built-in default.
+    let before = hits_for("/repo-settings/");
+    assert_eq!(rule::update_from_repo("   ").unwrap(), 1);
+    assert!(hits_for("/repo-settings/") > before, "blank must re-fetch the saved repository");
+
+    // With nothing saved, the official KazumiRules repository is the default.
+    let _ = std::fs::remove_file(storage::data_path("rules_repo.txt"));
+    assert_eq!(rule::repo(), rule::DEFAULT_REPO);
+    assert_eq!(rule::repo_base(&rule::repo()), "https://raw.githubusercontent.com/Predidit/KazumiRules/main/");
+}
+
+#[test]
+fn rule_contents_url() {
+    assert_eq!(rule::contents_url("https://github.com/o/r", "https://api.github.com").unwrap(),
+               "https://api.github.com/repos/o/r/contents");
+    assert_eq!(rule::contents_url("https://github.com/o/r.git/", "https://api.github.com").unwrap(),
+               "https://api.github.com/repos/o/r/contents");
+    assert_eq!(rule::contents_url("https://github.com/o/r/tree/dev/rules", "https://api.github.com").unwrap(),
+               "https://api.github.com/repos/o/r/contents/rules?ref=dev");
+    assert!(rule::contents_url("https://x.example/rules/", "https://api.github.com").is_err());
+}
+
+#[test]
+fn rule_update_all_downloads_deprecated_rules() {
+    init();
+    let active = route("/allrules/Active.json",
+                       r#"{"name":"Active","version":"1","searchURL":"u","searchList":"l","chapterRoads":"r"}"#);
+    let gone = route("/allrules/Gone.json",
+                     r#"{"name":"Gone","version":"1","deprecated":true,"searchURL":"u2","searchList":"l2","chapterRoads":"r2"}"#);
+    let listing = format!(
+        r#"[{{"name":"index.json","type":"file","download_url":"{active}"}},
+            {{"name":"Active.json","type":"file","download_url":"{active}"}},
+            {{"name":"Gone.json","type":"file","download_url":"{gone}"}},
+            {{"name":"README.md","type":"file","download_url":"{gone}"}},
+            {{"name":"sub","type":"dir"}}]"#
+    );
+    let endpoint = route("/repos/o/allrules/contents", listing);
+    let user = storage::data_path("rules-all-test");
+
+    assert_eq!(rule::fetch_all_rules(&endpoint, &user).unwrap(), 2);
+    assert!(std::fs::read_to_string(storage::data_path("rules-all-test/Active.json")).unwrap().contains("Active"));
+    let deprecated = std::fs::read_to_string(storage::data_path("rules-all-test/Gone.json")).unwrap();
+    assert!(deprecated.contains("deprecated"));
+    assert!(!std::path::Path::new(&storage::data_path("rules-all-test/index.json")).exists());
+    assert!(!std::path::Path::new(&storage::data_path("rules-all-test/sub.json")).exists());
+}
+
+#[test]
+fn continue_watching_finds_download_with_stale_path() {
+    init();
+    // 继续观看 looks the episode up by title + URL; a path from the old KazumiNX folder must not
+    // hide the download (it used to, so resuming went online instead of playing the file).
+    download::enqueue_from("ResumeRule", "https://r.example/detail", "resume-stale", "第3集", "resume/ep3");
+    let t = download::tasks().into_iter().find(|t| t.title == "resume-stale").unwrap();
+    let dir = download::task_dir(&t);
+    std::fs::create_dir_all(&dir).unwrap();
+    let real = format!("{dir}/video.mp4");
+    storage::write_file(&real, b"video");
+    download::test_finish(&t.id, "sdmc:/switch/KazumiNX/downloads/x/y/video.mp4");
+
+    assert_eq!(download::find_done_episode("resume-stale", "resume/ep3", "").unwrap().local_file, real);
+    assert_eq!(download::local_file_for_episode("OtherRule", "resume/ep3", "resume-stale", "第3集"), real);
+    assert_eq!(download::first_done_of("resume-stale").unwrap().id, t.id);
+    download::remove(&t.id);
+    assert!(download::find_done_episode("resume-stale", "resume/ep3", "").is_none());
 }

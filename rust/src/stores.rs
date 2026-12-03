@@ -318,13 +318,16 @@ pub struct Settings {
     /// Scale video with mpv's cheap filters (bilinear, no dithering, like `profile=fast`)
     /// instead of its default high-quality ones: less GPU work, less power.
     pub fast_scale: bool,
+    /// Update rules by listing every rule file in the GitHub repository, including rules the
+    /// upstream marked deprecated (many of them no longer work). Off: use index.json only.
+    pub rule_all: bool,
     /// Current mode: 0 动漫, 1 电影, 2 电视剧 (ZL / ZR on the home screen).
     pub media: u8,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Settings { download_workers: DEFAULT_DOWNLOAD_WORKERS, workers_default: DEFAULT_DOWNLOAD_WORKERS, skip_ads: true, fast_scale: true, media: 0 }
+        Settings { download_workers: DEFAULT_DOWNLOAD_WORKERS, workers_default: DEFAULT_DOWNLOAD_WORKERS, skip_ads: true, fast_scale: true, rule_all: false, media: 0 }
     }
 }
 
@@ -382,5 +385,15 @@ pub fn set_fast_scale(on: bool) {
 pub fn set_skip_ads(on: bool) {
     let mut s = SETTINGS.lock();
     s.skip_ads = on;
+    save_json("settings.json", &*s);
+}
+
+pub fn rule_all() -> bool {
+    SETTINGS.lock().rule_all
+}
+
+pub fn set_rule_all(on: bool) {
+    let mut s = SETTINGS.lock();
+    s.rule_all = on;
     save_json("settings.json", &*s);
 }

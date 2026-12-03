@@ -193,7 +193,17 @@ fn load() {
     st.list.clear();
     let Some(text) = storage::read_string(&storage::data_path("downloads.json")) else { return };
     let Ok(list) = serde_json::from_str::<Vec<Task>>(&text) else { return };
+    let root = storage::data_path("downloads/");
+    let mut rebased = 0;
     for mut t in list {
+        // Paths saved under another data folder (sdmc:/switch/KazumiNX/... before the VidFox
+        // rename) point nowhere now; the files were moved with the folder into task_dir.
+        if !t.id.is_empty() && !t.local_file.is_empty() && !t.local_file.starts_with(&root) {
+            if let Some(name) = t.local_file.rsplit('/').next().filter(|n| !n.is_empty()) {
+                t.local_file = format!("{}/{name}", task_dir(&t));
+                rebased += 1;
+            }
+        }
         // Interrupted tasks go back to the queue.
         if t.state == RUNNING || t.state == RESOLVING {
             t.state = QUEUED;
@@ -206,6 +216,10 @@ fn load() {
         if !t.id.is_empty() {
             st.list.push(t);
         }
+    }
+    if rebased > 0 {
+        info!("downloads: {rebased} saved file paths moved to {root}");
+        save(&st);
     }
 }
 
@@ -364,12 +378,31 @@ pub fn tasks() -> Vec<Task> {
 /// Local playable file for an episode, or "" when not downloaded.
 pub fn local_file_for(rule_name: &str, episode_url: &str) -> String {
     let id = make_id(rule_name, episode_url);
-    let st = M.state.lock();
-    st.list
-        .iter()
-        .find(|t| t.id == id && t.state == DONE && storage::file_exists(&t.local_file))
-        .map(|t| t.local_file.clone())
-        .unwrap_or_default()
+    let mut st = M.state.lock();
+    match st.list.iter().position(|t| t.id == id && t.state == DONE) {
+        Some(i) => playable_at(&mut st, i),
+        None => String::new(),
+    }
+}
+
+/// The playable file of finished task `i` (lock held), or "". A saved path that no longer
+/// exists is repaired from the video in the task's own folder (and saved), so a stale path
+/// never hides a download that is still on the SD card.
+fn playable_at(st: &mut State, i: usize) -> String {
+    let t = &st.list[i];
+    if !t.local_file.is_empty() && storage::file_exists(&t.local_file) {
+        return t.local_file.clone();
+    }
+    let dir = task_dir(t);
+    for ext in [".ts", ".mp4"] {
+        let p = format!("{dir}/video{ext}");
+        if storage::file_exists(&p) {
+            st.list[i].local_file = p.clone();
+            save(st);
+            return p;
+        }
+    }
+    String::new()
 }
 
 /// A finished download of this episode: this source's, else the same title's with the same
@@ -382,17 +415,46 @@ pub fn local_file_for_episode(rule_name: &str, episode_url: &str, title: &str, e
     find_done_episode(title, episode_url, episode_name).map(|t| t.local_file).unwrap_or_default()
 }
 
-/// The finished download of an episode of `title`, by URL first, then by name.
+/// The playable file of a finished task. Repairs a stale `local_file` (the data folder was
+/// moved on the KazumiNX -> VidFox rename, or an older build saved a different path) by looking
+/// for the joined video in the task's own folder. Returns "" when there is no file at all.
+pub fn repair_local_file(id: &str) -> String {
+    let mut st = M.state.lock();
+    match st.list.iter().position(|t| t.id == id && t.state == DONE) {
+        Some(i) => playable_at(&mut st, i),
+        None => String::new(),
+    }
+}
+
+/// The finished download of an episode of `title`, by URL first, then by name. The returned
+/// task's `local_file` is the repaired, existing file.
 pub fn find_done_episode(title: &str, episode_url: &str, episode_name: &str) -> Option<Task> {
-    let st = M.state.lock();
-    let done = |t: &&Task| t.title == title && t.state == DONE && storage::file_exists(&t.local_file);
+    let mut st = M.state.lock();
     let name = episode_name.trim();
-    st.list
-        .iter()
-        .filter(done)
-        .find(|t| !episode_url.is_empty() && t.episode_url == episode_url)
-        .or_else(|| st.list.iter().filter(done).find(|t| !name.is_empty() && t.episode_name.trim() == name))
-        .cloned()
+    let by_url: Vec<usize> = (0..st.list.len())
+        .filter(|&i| { let t = &st.list[i]; t.title == title && t.state == DONE && !episode_url.is_empty() && t.episode_url == episode_url })
+        .collect();
+    let by_name: Vec<usize> = (0..st.list.len())
+        .filter(|&i| { let t = &st.list[i]; t.title == title && t.state == DONE && !name.is_empty() && t.episode_name.trim() == name })
+        .collect();
+    for i in by_url.into_iter().chain(by_name) {
+        if !playable_at(&mut st, i).is_empty() {
+            return Some(st.list[i].clone());
+        }
+    }
+    None
+}
+
+/// The first finished download of `title` whose file is still there.
+pub fn first_done_of(title: &str) -> Option<Task> {
+    let mut st = M.state.lock();
+    let ids: Vec<usize> = (0..st.list.len()).filter(|&i| st.list[i].title == title && st.list[i].state == DONE).collect();
+    for i in ids {
+        if !playable_at(&mut st, i).is_empty() {
+            return Some(st.list[i].clone());
+        }
+    }
+    None
 }
 
 fn cancelled(id: &str) -> bool {

@@ -147,6 +147,63 @@ pub fn parse_config(body: &[u8]) -> Result<Vec<Site>, String> {
     Err(String::from("订阅格式无法识别（支持 LibreTV / MoonTV 的 config.json、TVBox 配置、Base58/Base64 编码）"))
 }
 
+/// Adds sites from a text file in the data folder to the sites already loaded. Duplicates by
+/// API (and colliding keys) are dropped; the subscription stays authoritative for shared sites.
+fn merge_sites(base: Vec<Site>, extra: Vec<Site>) -> Vec<Site> {
+    let mut out = base;
+    for mut site in extra {
+        if out.iter().any(|x| x.api == site.api) {
+            continue;
+        }
+        if out.iter().any(|x| x.key == site.key) {
+            site.key = format!("{:08x}", fnv1a64(&site.api) as u32);
+        }
+        out.push(site);
+    }
+    out
+}
+
+/// Sites from every `.txt` file in the app's `rules` folder (any name). This is the same folder
+/// the downloaded Kazumi rules live in, so subscriptions and rules can be kept together. A
+/// whole-file config is tried first (this also handles pretty-printed JSON); otherwise each
+/// non-empty line is read as its own config, so several Base58 / Base64 sources can live in one
+/// file. The app's own text files (logs, saved URLs) are skipped.
+fn file_sites() -> Vec<Site> {
+    const SKIP: &[&str] = &[
+        "vod_subscription.txt", "rules_repo.txt", "log.txt", "log_prev.txt", "crash_last.txt", "exit_hang.txt",
+    ];
+    let root = storage::data_path("rules");
+    let Some(entries) = crate::host::list_dir(&root) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = entries
+        .into_iter()
+        .filter(|(name, is_dir)| !is_dir && name.to_ascii_lowercase().ends_with(".txt") && !SKIP.contains(&name.as_str()))
+        .map(|(name, _)| name)
+        .collect();
+    names.sort();  // a stable order makes the merged list predictable
+
+    let mut out = Vec::new();
+    for name in names {
+        let Some(bytes) = storage::read_file(&format!("{root}/{name}")) else {
+            continue;
+        };
+        if bytes.len() > 256 * 1024 {
+            continue;  // not a pasted config
+        }
+        if let Ok(sites) = parse_config(&bytes) {
+            out = merge_sites(out, sites);
+            continue;
+        }
+        for line in String::from_utf8_lossy(&bytes).lines() {
+            if let Ok(sites) = parse_config(line.as_bytes()) {
+                out = merge_sites(out, sites);
+            }
+        }
+    }
+    out
+}
+
 fn config_json(sites: &[Site]) -> String {
     let mut m = Map::new();
     for x in sites {
@@ -162,7 +219,8 @@ fn ensure_loaded(st: &mut Store) {
         return;
     }
     st.loaded = true;
-    st.sites = storage::read_file(&storage::data_path(SITES_FILE)).and_then(|b| parse_config(&b).ok()).unwrap_or_default();
+    let saved = storage::read_file(&storage::data_path(SITES_FILE)).and_then(|b| parse_config(&b).ok()).unwrap_or_default();
+    st.sites = merge_sites(saved, file_sites());
     st.disabled = storage::read_string(&storage::data_path(DISABLED_FILE))
         .and_then(|t| serde_json::from_str::<Vec<String>>(&t).ok())
         .unwrap_or_default()
@@ -246,13 +304,25 @@ pub fn subscribe(url: &str) -> Result<usize, String> {
         return Err(format!("下载订阅失败：{}", if res.error.is_empty() { format!("HTTP {}", res.status) } else { res.error }));
     }
     let sites = parse_config(&res.body)?;
+    // Only the URL's sites are cached; the text file is re-read on every load so editing it
+    // takes effect without touching the subscription.
     storage::write_file(&storage::data_path(SITES_FILE), config_json(&sites).as_bytes());
     storage::write_file(&storage::data_path(SUB_FILE), url.as_bytes());
-    let n = sites.len();
+    let merged = merge_sites(sites, file_sites());
+    let n = merged.len();
     let mut st = STORE.lock();
-    st.sites = sites;
+    st.sites = merged;
     st.loaded = true;
     Ok(n)
+}
+
+/// Re-reads the text files and merges them with the cached subscription, without a network fetch.
+/// Returns the total number of sites now in use.
+pub fn reload_file_sites() -> usize {
+    let mut st = STORE.lock();
+    st.loaded = false;
+    ensure_loaded(&mut st);
+    st.sites.len()
 }
 
 /// Forgets the subscription and its sites. Returns how many sites are left (0).

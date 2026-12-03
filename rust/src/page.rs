@@ -25,7 +25,6 @@ use crate::player::{PlayItem, PlayRequest};
 use crate::pool;
 use crate::rule::{self, Rule};
 use crate::search::{SearchFn, Session};
-use crate::storage;
 use crate::stores;
 use crate::sync::{Lazy, Mutex};
 use crate::util::clip;
@@ -82,7 +81,7 @@ fn offline_continue(h: &stores::HistoryEntry) -> Option<PlayRequest> {
 
 /// The first finished download of `title`, as a playlist of that source's downloads.
 fn offline_first(title: &str) -> Option<PlayRequest> {
-    let t = download::tasks().into_iter().find(|t| t.title == title && t.state == download::DONE && storage::file_exists(&t.local_file))?;
+    let t = download::first_done_of(title)?;
     crate::player::offline_playlist(&t.id, true).ok()
 }
 
@@ -899,7 +898,7 @@ impl Page {
         if pool::low_resource() {
             st.search.cancel();
         }
-        PlayRequest { rule: st.sel.rule.clone(), title: st.name.clone(), detail_url: st.sel.url.clone(), road: road as i32, items, index: index as i32 }
+        PlayRequest { rule: st.sel.rule.clone(), title: st.name.clone(), detail_url: st.sel.url.clone(), road: road as i32, items, index: index as i32, offline: false }
     }
 
     /// (added, episode name)

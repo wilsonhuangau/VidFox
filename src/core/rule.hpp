@@ -46,6 +46,9 @@ public:
     // Downloads index.json and every rule into userDir. Returns the number updated.
     // Downloads the rules from a repository (empty url = the saved one).
     int updateFromRepo(const std::string& url, std::string* err);
+    // Lists every rule file in a GitHub repository (including deprecated ones) and downloads
+    // them. Returns the number updated, or -1 with *err set.
+    int updateFromRepoAll(const std::string& url, std::string* err);
     std::string repo() const;
 };
 

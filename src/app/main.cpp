@@ -57,6 +57,9 @@ int main(int argc, char* argv[]) {
     remove(kz::dataPath("log_prev.txt").c_str());
     rename(kz::dataPath("log.txt").c_str(), kz::dataPath("log_prev.txt").c_str());
     if (FILE* lf = fopen(kz::dataPath("log.txt").c_str(), "w")) {
+        // One write per line: borealis never flushes on the Switch, so a crash used to lose the last
+        // few KB (and a short run all of it), which is exactly the part a crash report needs.
+        setvbuf(lf, nullptr, _IOLBF, 4096);
         brls::Logger::setLogOutput(lf);
         brls::Logger::setLogLevel(brls::LogLevel::LOG_DEBUG);
     }

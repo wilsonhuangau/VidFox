@@ -62,4 +62,12 @@ int RuleStore::updateFromRepo(const std::string& url, std::string* err) {
     return n;
 }
 
+int RuleStore::updateFromRepoAll(const std::string& url, std::string* err) {
+    char* e = nullptr;
+    int n = kz_rules_update_all(url.c_str(), &e);
+    std::string msg = take(e);
+    if (n < 0 && err) *err = msg;
+    return n;
+}
+
 }  // namespace kz

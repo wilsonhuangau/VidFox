@@ -406,45 +406,165 @@ pub fn repo_base(url: &str) -> String {
     format!("{url}/")
 }
 
-/// Downloads index.json and every rule from `url` (empty = the saved repository) into the user
-/// folder and remembers the repository. Returns the number updated.
-pub fn update_from_repo(url: &str) -> Result<i32, String> {
-    let url = if url.trim().is_empty() { repo() } else { String::from(url.trim()) };
+/// A repository address is accepted with or without a scheme: `github.com/o/r` is shorthand
+/// for `https://github.com/o/r`. Strays around the address are dropped.
+pub fn normalize_repo_url(url: &str) -> String {
+    let url = url.trim().trim_end_matches('/');
+    if url.starts_with("http://") || url.starts_with("https://") {
+        String::from(url)
+    } else {
+        format!("https://{url}")
+    }
+}
+
+struct RepoCtx {
+    url: String,
+    base: String,
+    bundled: String,
+    user: String,
+}
+
+fn repo_ctx(url: &str) -> Result<RepoCtx, String> {
+    let url = if url.trim().is_empty() { repo() } else { normalize_repo_url(url) };
     if url.is_empty() {
         return Err(String::from("还没有设置规则仓库地址"));
-    }
-    if !url.starts_with("http") {
-        return Err(String::from("规则仓库地址要以 http 开头"));
     }
     let base = repo_base(&url);
     let (bundled, user) = {
         let st = STORE.lock();
         (st.bundled.clone(), st.user.clone())
     };
-    let res = http::fetch(&http::Request::get(&format!("{base}index.json")));
+    Ok(RepoCtx { url, base, bundled, user })
+}
+
+fn remember_repo(ctx: &RepoCtx) {
+    storage::write_file(&storage::data_path(REPO_FILE), ctx.url.as_bytes());
+    let _ = storage::make_dirs(&ctx.user);
+}
+
+fn save_downloaded_rule(user: &str, name: &str, body: &[u8]) -> bool {
+    let valid = serde_json::from_slice::<Value>(body).ok().and_then(|j| Rule::from_json(&j)).is_some();
+    valid && storage::write_file(&format!("{user}/{name}.json"), body)
+}
+
+/// Downloads index.json and every rule from `url` (empty = the saved repository) into the user
+/// folder and remembers the repository. Returns the number updated.
+pub fn update_from_repo(url: &str) -> Result<i32, String> {
+    let ctx = repo_ctx(url)?;
+    let res = http::fetch(&http::Request::get(&format!("{}index.json", ctx.base)));
     if !res.ok() {
         return Err(format!("index.json: {}", res.error));
     }
     let Ok(Value::Array(idx)) = serde_json::from_slice::<Value>(&res.body) else {
         return Err(String::from("index.json 格式错误"));
     };
-    storage::write_file(&storage::data_path(REPO_FILE), url.as_bytes());
-    let _ = storage::make_dirs(&user);
+    remember_repo(&ctx);
     let mut count = 0;
     for e in &idx {
         let name = s(e, "name");
         if name.is_empty() {
             continue;
         }
-        let rr = http::fetch(&http::Request::get(&format!("{base}{}.json", url_encode_component(&name))));
+        let rr = http::fetch(&http::Request::get(&format!("{}{}.json", ctx.base, url_encode_component(&name))));
         if !rr.ok() {
             continue;
         }
-        let valid = serde_json::from_slice::<Value>(&rr.body).ok().and_then(|j| Rule::from_json(&j)).is_some();
-        if valid && storage::write_file(&format!("{user}/{name}.json"), &rr.body) {
+        if save_downloaded_rule(&ctx.user, &name, &rr.body) {
             count += 1;
         }
     }
-    load(&bundled, &user);
+    load(&ctx.bundled, &ctx.user);
     Ok(count)
+}
+
+const GITHUB_API: &str = "https://api.github.com";
+
+/// GitHub contents API endpoint for a repository URL, including `tree/<branch>/<subfolder>`.
+/// `api` is the API host; tests point it at the local HTTP server.
+pub(crate) fn contents_url(url: &str, api: &str) -> Result<String, String> {
+    let url = url.trim().trim_end_matches('/');
+    let Some(rest) = url.strip_prefix("https://github.com/") else {
+        return Err(String::from("列出全部规则只支持 GitHub 仓库地址；其他仓库请按 index.json 更新"));
+    };
+    let parts: Vec<&str> = rest.split('/').collect();
+    if parts.len() < 2 || parts[0].is_empty() || parts[1].is_empty() {
+        return Err(String::from("规则仓库地址不是有效的 GitHub 仓库"));
+    }
+    let owner = parts[0];
+    let repo = parts[1].trim_end_matches(".git");
+    let (branch, sub) = if parts.len() >= 4 && parts[2] == "tree" {
+        (parts[3], parts[4..].join("/"))
+    } else {
+        ("main", String::new())
+    };
+    let path = if sub.is_empty() {
+        String::new()
+    } else {
+        format!("/{}", sub.split('/').map(url_encode_component).collect::<Vec<_>>().join("/"))
+    };
+    let mut out = format!("{api}/repos/{owner}/{repo}/contents{path}");
+    if branch != "main" {
+        out.push_str(&format!("?ref={}", url_encode_component(branch)));
+    }
+    Ok(out)
+}
+
+/// Downloads every `.json` file listed by a GitHub contents API response into `user`. Kept
+/// separate from the repo/repository bookkeeping so it can be tested without global state.
+pub(crate) fn fetch_all_rules(endpoint: &str, user: &str) -> Result<i32, String> {
+    let res = http::fetch(&http::Request::get(endpoint));
+    if !res.ok() {
+        let detail = if res.status == 403 {
+            String::from("GitHub API 次数用完（未登录每小时 60 次），请稍后再试")
+        } else {
+            res.error.clone()
+        };
+        return Err(format!("列出规则: {detail}"));
+    }
+    let listing = serde_json::from_slice::<Value>(&res.body).ok();
+    let Some(Value::Array(entries)) = listing.as_ref() else {
+        return Err(String::from("GitHub 规则列表格式错误"));
+    };
+    let _ = storage::make_dirs(user);
+    let mut count = 0;
+    for e in entries {
+        if e.get("type").and_then(Value::as_str) != Some("file") {
+            continue;
+        }
+        let name = s(e, "name");
+        if name.len() < 6 || !name.ends_with(".json") || name == "index.json" {
+            continue;
+        }
+        let download = s(e, "download_url");
+        if download.is_empty() {
+            continue;
+        }
+        let rr = http::fetch(&http::Request::get(&download));
+        if !rr.ok() {
+            continue;
+        }
+        // The contents API names include the extension; save_downloaded_rule adds ".json".
+        let stem = name.trim_end_matches(".json");
+        if save_downloaded_rule(user, stem, &rr.body) {
+            count += 1;
+        }
+    }
+    Ok(count)
+}
+
+/// Lists every `.json` in a GitHub rule repository through its contents API and downloads them,
+/// including rules the upstream marked `deprecated` (and therefore left out of index.json).
+/// `api` is the API host; the public entry point uses GitHub's.
+pub(crate) fn update_all_with_api(url: &str, api: &str) -> Result<i32, String> {
+    let ctx = repo_ctx(url)?;
+    let endpoint = contents_url(&ctx.url, api)?;
+    let count = fetch_all_rules(&endpoint, &ctx.user)?;
+    storage::write_file(&storage::data_path(REPO_FILE), ctx.url.as_bytes());
+    load(&ctx.bundled, &ctx.user);
+    Ok(count)
+}
+
+/// Downloads all rules of `url` (empty = the saved repository), not just those in index.json.
+pub fn update_from_repo_all(url: &str) -> Result<i32, String> {
+    update_all_with_api(url, GITHUB_API)
 }

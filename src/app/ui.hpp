@@ -137,7 +137,12 @@ void setFrameTitle(brls::AppletFrame* frame, const std::string& title);
 // Applies the tab sidebar metrics (call once before the first TabFrame is made).
 void applyStyle();
 
-void openKeyboard(const std::string& header, const std::string& initial, std::function<void(std::string)> cb);
+// `allowEmpty` passes an erased answer to the callback instead of ignoring it (used where an
+// empty input has a meaning, e.g. the rule repository's "blank = official default").
+// `maxLength` is in characters; keep the default low for CJK search text (the Switch keyboard
+// returns UTF-8 into a 256-byte buffer), and raise it only for ASCII URLs.
+void openKeyboard(const std::string& header, const std::string& initial, std::function<void(std::string)> cb,
+                  bool allowEmpty = false, int maxLength = 48);
 void confirm(const std::string& text, std::function<void()> onYes);
 // Long text (a summary): scrolls inside the dialog, so it can never grow past the screen.
 void textDialog(const std::string& text);

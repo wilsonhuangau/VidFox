@@ -158,6 +158,8 @@ void __libnx_exception_handler(ThreadExceptionDump* ctx) {
     using namespace nxzoo;
     int fd = open(g_crashPath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
     if (fd < 0) return;
+    // Which build crashed: offsets only make sense against that build's .elf.
+    putLine(fd, "app: %s %s\n", g_app.id.c_str(), g_app.build.c_str());
     putLine(fd, "exception: %s (0x%x)\n", descName(ctx->error_desc), ctx->error_desc);
     putLine(fd, "module: 0x%lx-0x%lx\n", (unsigned long)g_modBase, (unsigned long)g_modEnd);
     u64 pc = ctx->pc.x, lr = ctx->lr.x;

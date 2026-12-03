@@ -391,12 +391,13 @@ void textDialog(const std::string& text) {
     d->open();
 }
 
-void openKeyboard(const std::string& header, const std::string& initial, std::function<void(std::string)> cb) {
+void openKeyboard(const std::string& header, const std::string& initial, std::function<void(std::string)> cb,
+                  bool allowEmpty, int maxLength) {
     Application::getImeManager()->openForText(
-        [cb](std::string text) {
-            if (!text.empty()) cb(text);
+        [cb, allowEmpty](std::string text) {
+            if (allowEmpty || !text.empty()) cb(std::move(text));
         },
-        header, "", 48, initial);
+        header, "", maxLength, initial);
 }
 
 void confirm(const std::string& text, std::function<void()> onYes) {

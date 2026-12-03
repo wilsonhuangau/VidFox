@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cctype>
 #include <ctime>
 #include <map>
 #include <set>
@@ -20,6 +21,21 @@
 using namespace brls;
 
 namespace {
+
+// Kazumi's official rule repository: the default when nothing was saved, and what a blank
+// answer in the repository field falls back to. Kept in sync with rule::DEFAULT_REPO in Rust.
+const char* const DEFAULT_REPO = "https://github.com/Predidit/KazumiRules";
+
+std::string repoLabel(const std::string& url) {
+    return url == DEFAULT_REPO ? url + "（默认）" : url;
+}
+
+std::string trimmed(std::string s) {
+    auto notSpace = [](unsigned char c) { return !std::isspace(c); };
+    s.erase(s.begin(), std::find_if(s.begin(), s.end(), notSpace));
+    s.erase(std::find_if(s.rbegin(), s.rend(), notSpace).base(), s.end());
+    return s;
+}
 
 // Base for tabs that load data off-thread.
 class TabBox : public Box {
@@ -468,27 +484,35 @@ private:
                               "有些网站只是在你所在的国家或网络打不开，换了网络或代理后可以清空黑名单再检测。"
                               "规则更新到新版本后会自动重新检测。"));
         if (media::isAnime()) {
+            // repo() is the saved address, or KazumiRules when none was saved.
             std::string repo = kz::RuleStore::instance().repo();
-            auto* repoRow = new ui::ItemRow("规则仓库地址", repo == "https://github.com/Predidit/KazumiRules" ? repo + "（默认）" : repo);
+            auto* repoRow = new ui::ItemRow("规则仓库地址", repoLabel(repo));
+            auto* allRules = toggleCell("下载全部规则（含已弃用）", kz_settings_rule_all(), [](bool on) {
+                kz_settings_set_rule_all(on);
+            });
             auto* update = new ui::ItemRow("更新规则", std::to_string(rules.size()) + " 个规则，" +
                                                            std::to_string(supported) + " 个可用于本机");
             ui::onOpen(repoRow, "输入地址", [this, repoRow, update] {
-                ui::openKeyboard("输入规则仓库地址（http…）", kz::RuleStore::instance().repo(),
+                // Pre-fill with the saved address so it can be edited instead of retyped.
+                ui::openKeyboard("输入规则仓库地址（留空用默认 KazumiRules）", kz::RuleStore::instance().repo(),
                                  [this, repoRow, update](std::string url) {
-                                     bool def = url.empty() || url == "https://github.com/Predidit/KazumiRules";
-                                     if (url.empty()) url = "https://github.com/Predidit/KazumiRules";
-                                     repoRow->setSub(def ? url + "（默认）" : url);
-                                     updateRules(url, update);
-                                 });
+                                     url = trimmed(std::move(url));
+                                     if (url.empty()) url = DEFAULT_REPO;  // blank answer = official default
+                                     repoRow->setSub(repoLabel(url));
+                                     updateRules(url, update, repoRow);
+                                 }, true, 240);  // erased answer = default; URLs need more than 48 chars
             });
-            ui::onOpen(update, "更新", [this, update] { updateRules("", update); });
+            ui::onOpen(update, "更新", [this, update, repoRow] { updateRules("", update, repoRow); });
             box->addView(repoRow);
+            box->addView(allRules);
+            box->addView(ui::note("开：更新规则时列出 GitHub 仓库里的全部 .json（包括上游标记已弃用、没写进 index.json 的规则），"
+                                  "尽量恢复更多源。这些规则不少已失效，更新后建议再跑一次「检测并测速」。只支持 GitHub 仓库地址；"
+                                  "自建仓库仍按 index.json 下载。关：只下载 index.json 里的规则。"));
             box->addView(update);
             auto* reset = new ui::ItemRow("恢复默认规则仓库", "github.com/Predidit/KazumiRules");
             ui::onOpen(reset, "恢复", [this, repoRow, update] {
-                std::string def = "https://github.com/Predidit/KazumiRules";
-                repoRow->setSub(def + "（默认）");
-                updateRules(def, update);
+                repoRow->setSub(repoLabel(DEFAULT_REPO));
+                updateRules(DEFAULT_REPO, update, repoRow);
             });
             box->addView(reset);
         }
@@ -497,13 +521,20 @@ private:
         buildRuleList();
     }
 
-    void updateRules(const std::string& url, ui::ItemRow* row) {
+    void updateRules(const std::string& url, ui::ItemRow* row, ui::ItemRow* repoRow = nullptr) {
         row->setSub("正在下载规则…");
         auto n = std::make_shared<int>(0);
         auto err = std::make_shared<std::string>();
+        bool all = kz_settings_rule_all();
         ui::background(
-            alive, [url, n, err] { *n = kz::RuleStore::instance().updateFromRepo(url, err.get()); },
-            [row, n, err] {
+            alive, [url, n, err, all] {
+                *n = all ? kz::RuleStore::instance().updateFromRepoAll(url, err.get())
+                         : kz::RuleStore::instance().updateFromRepo(url, err.get());
+            },
+            [row, repoRow, n, err] {
+                // Show what was actually saved, so a failed download does not leave a new
+                // address on screen that the app will not use the next time either.
+                if (repoRow) repoRow->setSub(repoLabel(kz::RuleStore::instance().repo()));
                 row->setSub(*n >= 0 ? "已更新 " + std::to_string(*n) + " 个规则（切换标签后刷新列表）" : "更新失败：" + *err);
             });
     }
@@ -528,15 +559,16 @@ private:
         box->addView(ui::note("采集站是 MacCMS 资源站的 JSON 接口（…/api.php/provide/vod），LibreTV、MoonTV、TVBox 用的也是它们，"
                               "直接给出 m3u8，不需要网页解析。影狐不内置任何采集站，请填入你自己选择的订阅地址："
                               "LibreTV / MoonTV 的 config.json（api_site）、TVBox 配置（type 1 的站点）、或它们的 Base58/Base64 编码。"
-                              "请只使用你有权访问的内容来源，订阅和内容与本项目无关。"
-                              "也可以把这样的文件放到 " + kz::dataPath("vod_sites.json") + "。"));
+                              "也可以把这样的配置以任意名字的 txt 文件放到规则目录（" + kz::dataPath("rules") +
+                              "），影狐会读取其中所有 txt（支持 JSON / Base58 / Base64，一行一个也行），和订阅合并并按接口地址去重；"
+                              "应用自己的日志等 txt 会自动跳过。请只使用你有权访问的内容来源，订阅和内容与本项目无关。"));
         std::string sub = kz::take(kz_vod_subscription());
         auto* subRow = new ui::ItemRow("订阅地址", sub.empty() ? kNoSubscription : sub);
         ui::onOpen(subRow, "输入地址", [this, subRow] {
             ui::openKeyboard("输入订阅地址（http…）", kz::take(kz_vod_subscription()), [this, subRow](std::string url) {
                 subRow->setSub("正在下载订阅…");
                 subscribe(url, subRow);
-            });
+            }, false, 240);  // subscription URLs are often long
         });
         box->addView(subRow);
         auto* refresh = new ui::ItemRow("更新订阅", "重新下载订阅地址里的采集站列表");
@@ -545,9 +577,15 @@ private:
             subscribe("", refresh);
         });
         box->addView(refresh);
-        auto* reset = new ui::ItemRow("清除订阅", "忘掉订阅地址和采集站列表");
+        auto* local = new ui::ItemRow("读取本地 TXT 源", "重新读取规则目录里所有 txt 并合并采集站");
+        ui::onOpen(local, "读取", [local] {
+            int n = kz_vod_reload_sources();
+            local->setSub(n >= 0 ? "已读取，共 " + std::to_string(n) + " 个采集站（切换标签后刷新列表）" : "读取失败");
+        });
+        box->addView(local);
+        auto* reset = new ui::ItemRow("清除订阅", "忘掉订阅地址；本地 TXT 源会保留");
         ui::onOpen(reset, "清除", [reset, subRow] {
-            ui::confirm("清除订阅和采集站列表？", [reset, subRow] {
+            ui::confirm("清除订阅地址？本地 TXT 源会保留（删除文件才会移除）。", [reset, subRow] {
                 kz_vod_reset();
                 reset->setSub("已清除（切换标签后刷新列表）");
                 subRow->setSub(kNoSubscription);
