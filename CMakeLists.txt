@@ -27,6 +27,7 @@ set(PACKAGE_NAME "com.nxzoo.vidfox")
 set(PROJECT_AUTHOR "NX Zoo")
 set(PROJECT_TITLE "影狐")
 set(PROJECT_TITLEID "0x05a7d00000000000")
+set(VITA_TITLEID "NXZO00001")  # PS Vita: 4 letters + 5 digits (VidFox 1, Comicat 2, NiuTV 3)
 set(PROJECT_ICON ${CMAKE_CURRENT_SOURCE_DIR}/resources/icon/vidfox.jpg)
 set(PROJECT_RESOURCES ${CMAKE_CURRENT_SOURCE_DIR}/resources)
 
@@ -36,7 +37,12 @@ add_subdirectory(${BOREALIS_LIBRARY} borealis)
 find_package(Threads REQUIRED)
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(MPV REQUIRED mpv)
-pkg_check_modules(CURL REQUIRED libcurl)
+if (PLATFORM_PSV)
+    include(psv/nxzoo_psv.cmake)
+    set(CURL_STATIC_LDFLAGS ${NXZOO_PSV_CURL_LIBS})
+else ()
+    pkg_check_modules(CURL REQUIRED libcurl)
+endif ()
 pkg_check_modules(XML2 REQUIRED libxml-2.0)
 
 file(GLOB_RECURSE MAIN_SRC src/*.cpp)
@@ -44,7 +50,12 @@ file(GLOB_RECURSE MAIN_SRC src/*.cpp)
 # The core (rules, XPath engine, HTTP, downloader, stores, Bangumi) is the Rust crate in rust/,
 # built as a static library. Switch: nightly cargo with -Zbuild-std (tools/docker image).
 set(RUST_DIR ${CMAKE_CURRENT_SOURCE_DIR}/rust)
-if (PLATFORM_SWITCH)
+if (PLATFORM_PSV)
+    # The vita image has no Rust: tools/build_psv.sh builds this first in the nxzoo-build image.
+    set(RUST_TARGET armv7-sony-vita-newlibeabihf)
+    set(RUST_LIB ${RUST_DIR}/target/${RUST_TARGET}/release/libkazumi_core.a)
+    set(RUST_CMD ${CMAKE_COMMAND} -E echo "Rust core missing: run tools/build_psv.sh")
+elseif (PLATFORM_SWITCH)
     set(RUST_TARGET aarch64-nintendo-switch-freestanding)
     set(RUST_LIB ${RUST_DIR}/target/${RUST_TARGET}/release/libkazumi_core.a)
     set(RUST_CMD cargo build --release -Zbuild-std=core,alloc --target ${RUST_TARGET})
@@ -53,6 +64,9 @@ else ()
     set(RUST_CMD cargo build --release)
 endif ()
 file(GLOB_RECURSE RUST_SRC CONFIGURE_DEPENDS ${RUST_DIR}/src/*.rs)
+if (PLATFORM_PSV)
+    add_custom_target(kazumi_core_rust)
+else ()
 add_custom_command(OUTPUT ${RUST_LIB}
         COMMAND ${RUST_CMD}
         WORKING_DIRECTORY ${RUST_DIR}
@@ -60,6 +74,7 @@ add_custom_command(OUTPUT ${RUST_LIB}
         COMMENT "Building the Rust core (kazumi-core)"
         USES_TERMINAL)
 add_custom_target(kazumi_core_rust DEPENDS ${RUST_LIB})
+endif ()
 if (PLATFORM_SWITCH)
     list(APPEND MAIN_SRC ${BOREALIS_LIBRARY}/lib/platforms/switch/switch_wrapper.c)
 endif ()
@@ -75,7 +90,12 @@ target_include_directories(${PROJECT_NAME} PRIVATE
         ${CMAKE_CURRENT_SOURCE_DIR}/src
         ${MPV_INCLUDE_DIRS} ${CURL_INCLUDE_DIRS} ${XML2_INCLUDE_DIRS})
 
-if (PLATFORM_SWITCH)
+if (PLATFORM_PSV)
+    # vitasdk's curl (mbedTLS, CA list from vs0:), libmpv and libxml2.
+    nxzoo_psv_strip_pthread(MPV_STATIC_LDFLAGS XML2_STATIC_LDFLAGS)
+    target_link_libraries(${PROJECT_NAME} PRIVATE ${RUST_LIB} ${MPV_STATIC_LDFLAGS} ${CURL_STATIC_LDFLAGS} ${XML2_STATIC_LDFLAGS}
+            ${NXZOO_PSV_SYSTEM_LIBS})
+elseif (PLATFORM_SWITCH)
     # Static link: use the full dependency lists from pkg-config --static.
     # tools/build_ffmpeg_switch.sh builds ffmpeg with https/crypto (portlibs has neither); its
     # libs are searched before the portlibs copy.
@@ -140,4 +160,6 @@ elseif (PLATFORM_SWITCH)
             COMMAND ${NX_ELF2NRO_EXE} ${PROJECT_NAME}.elf ${PROJECT_NAME}.nro --icon=${PROJECT_ICON}
                 --nacp=${PROJECT_NAME}.nacp --romfsdir=${CMAKE_BINARY_DIR}/resources
             ALL)
+elseif (PLATFORM_PSV)
+    nxzoo_psv_package(${PROJECT_NAME})
 endif ()

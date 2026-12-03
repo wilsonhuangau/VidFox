@@ -24,6 +24,15 @@
 
 #ifdef __SWITCH__
 #include <switch.h>
+#elif defined(__PSV__)
+#include <psp2/kernel/processmgr.h>
+extern "C" {
+// Extended memory mode (ATTRIBUTE2=12 in CMakeLists): newlib's heap, the default pthread stack and
+// the libc heap that the GLES driver allocates from. After wiliwili's PSV build.
+unsigned int _newlib_heap_size_user = 220 * 1024 * 1024;
+unsigned int _pthread_stack_default_user = 2 * 1024 * 1024;
+unsigned int sceLibcHeapSize = 24 * 1024 * 1024;
+}
 #else
 #include <GLFW/glfw3.h>
 #endif
@@ -31,7 +40,7 @@
 // No rules ship with the app; the user downloads them from a repository they choose (设置 →
 // 规则). Desktop testing can point KAZUMI_NX_RULES at a folder of rule files.
 static std::string bundledRulesDir() {
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__PSV__)
     return "";
 #else
     const char* env = getenv("KAZUMI_NX_RULES");
@@ -48,7 +57,7 @@ int main(int argc, char* argv[]) {
         else if (strcmp(argv[i], "-s") == 0 && i + 1 < argc) autoSearch = argv[++i];  // desktop testing
     }
 
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__PSV__)
     // No console on the Switch: keep a log on the SD card (flushed per line) so a crash
     // report can be matched to the last step that ran.
     kz::makeDirs(kz::dataRoot());
@@ -63,7 +72,11 @@ int main(int argc, char* argv[]) {
         brls::Logger::setLogOutput(lf);
         brls::Logger::setLogLevel(brls::LogLevel::LOG_DEBUG);
     }
+#ifdef __SWITCH__
     brls::Logger::info("VidFox {} start, applet type {}", kz::versionLabel(), (int)appletGetAppletType());
+#else
+    brls::Logger::info("VidFox {} start (PS Vita)", kz::versionLabel());
+#endif
 #endif
     nxzoo::init({"VidFox", "影狐", KZ_VERSION, kz::versionLabel(), kz::dataRoot(), nxzoo::nroPathFromArgs(argc, argv),
                  {"log_prev.txt"}});
@@ -98,7 +111,7 @@ int main(int argc, char* argv[]) {
     brls::Application::createWindow("VidFox");
     exitguard::install(kz::dataPath("exit_hang.txt"));
     brls::Logger::info("startup: window created");
-#ifndef __SWITCH__
+#if !defined(__SWITCH__) && !defined(__PSV__)
     // Start with the OS input method off, otherwise a CJK IME swallows the letter keys that
     // stand in for gamepad buttons. borealis turns it on again while its text dialog is open.
     if (GLFWwindow* w = glfwGetCurrentContext()) glfwSetInputMode(w, GLFW_IME, GLFW_FALSE);
@@ -123,6 +136,8 @@ int main(int argc, char* argv[]) {
     // slept while VidFox was open: it stayed half-awake at ~3 W for hours (seen 2026-12-01).
     // Let the system suspend us instead; downloads and playback pause on HOME / sleep.
     appletSetFocusHandlingMode(AppletFocusHandlingMode_SuspendHomeSleep);
+#elif defined(__PSV__)
+    brls::Application::setIdleRendering(true);
 #endif
     auto downloading = [] {
         for (auto& t : kz::DownloadManager::instance().tasks())
@@ -153,10 +168,20 @@ int main(int argc, char* argv[]) {
         brls::Logger::info("power: wake state {}", names[want]);
     });
     wakeTimer.start();
+#elif defined(__PSV__)
+    // While a video plays or a download runs, keep resetting the Vita's dim / suspend timers.
+    brls::RepeatingTimer wakeTimer;
+    wakeTimer.setPeriod(3000);
+    wakeTimer.setCallback([downloading] {
+        if (VideoView::anyPlaying()) sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DEFAULT);
+        else if (downloading()) sceKernelPowerTick(SCE_KERNEL_POWER_TICK_DISABLE_AUTO_SUSPEND);
+    });
+    wakeTimer.start();
 #endif
 
     ui::applyStyle();  // sidebar metrics: must be set before the first TabFrame is built
     brls::Application::pushActivity(new MainActivity());
+#ifdef __SWITCH__
     if (kz::lowResourceMode()) {
         brls::Logger::warning("applet mode: limited memory and 2 sockets");
         brls::sync([] {
@@ -167,6 +192,7 @@ int main(int argc, char* argv[]) {
             d->open();
         });
     }
+#endif
     brls::Logger::info("startup: main activity pushed");
     if (!autoSearch.empty()) SearchSession::instance().start(autoSearch);
     if (uitest::wanted(argc, argv)) uitest::start(argc, argv);

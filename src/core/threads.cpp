@@ -47,6 +47,8 @@ bool lowResourceMode() {
 #ifdef __SWITCH__
     AppletType at = appletGetAppletType();
     return at != AppletType_Application && at != AppletType_SystemApplication;
+#elif defined(__PSV__)
+    return true;  // PS Vita: 3 cores and about 330 MiB, like the Switch's applet mode
 #else
     return false;
 #endif

@@ -272,6 +272,9 @@ void migrateRenamedApp(const char* envVar, const char* oldId, const char* newId,
     (void)newHome;
     migrateLegacyDir(std::string("sdmc:/switch/") + oldId, std::string("sdmc:/switch/") + newId,
                      std::string(oldId) + ".nro");
+#elif defined(__PSV__)
+    // The PS Vita builds came after the renames: nothing to move.
+    (void)oldId, (void)newId, (void)oldHome, (void)newHome;
 #else
     (void)oldId;
     (void)newId;

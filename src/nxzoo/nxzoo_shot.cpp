@@ -1,4 +1,4 @@
-// Desktop screenshot + scripted key presses for docs and UI tests (no-op on Switch). From NiuTV.
+// Desktop screenshot + scripted key presses for docs and UI tests (no-op on Switch and PS Vita). From NiuTV.
 //   NXZOO_SCREENSHOT=<png> [NXZOO_SCREENSHOT_DELAY=<s>]        one shot, then exit
 //   NXZOO_KEYS="down,a,wait:1500,shot:/tmp/x.png,b,quit" [NXZOO_KEYS_DELAY=<ms>]
 #include <functional>
@@ -11,7 +11,7 @@
 #include <cstdlib>
 #include <vector>
 
-#ifndef __SWITCH__
+#if !defined(__SWITCH__) && !defined(__PSV__)
 #include <borealis.hpp>
 #include <glad/glad.h>
 #endif
@@ -19,7 +19,7 @@
 
 namespace nxzoo {
 
-#ifdef __SWITCH__
+#if defined(__SWITCH__) || defined(__PSV__)
 void screenshotScriptFromEnv() {}
 #else
 

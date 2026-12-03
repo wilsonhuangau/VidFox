@@ -50,8 +50,8 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
 }
 
 /// The prebuilt `core` of a stable desktop toolchain is compiled with unwinding and refers to
-/// this symbol; panics abort here, so it is never called. (The Switch build compiles `core`
+/// this symbol; panics abort here, so it is never called. (The Switch and PS Vita builds compile `core`
 /// itself with panic=abort and does not need it.)
-#[cfg(not(any(test, target_os = "horizon")))]
+#[cfg(not(any(test, target_os = "horizon", target_os = "vita")))]
 #[no_mangle]
 pub extern "C" fn rust_eh_personality() {}

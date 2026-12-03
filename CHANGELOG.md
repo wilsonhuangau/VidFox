@@ -5,6 +5,7 @@
 ## [未发布]
 
 ### 新增
+- **PS Vita 版（实验性）**：参照 wiliwili 的 PSV 移植，同一套代码编译出 `VidFox.vpk`，用 VitaShell 安装；数据放在 `ux0:data/VidFox`。在线更新会下载新的 VPK，再用 VitaShell 安装。
 - 设置 → 规则 → **下载全部规则（含已弃用）** 开关：打开后「更新规则」会通过 GitHub API 列出仓库里全部 `.json` 规则，包括上游标记 `deprecated`、没写进 `index.json` 的那些。KazumiRules 目前只把 11 条规则列进 index（其余 68 条已弃用），默认更新只能拿到这 11 条；打开开关可以恢复更多源。这些规则不少已失效，更新后建议重新检测并测速。只支持 GitHub 仓库地址。
 - 本地 TXT 采集站：把订阅配置（JSON / Base58 / Base64，一行一个也行）以任意文件名的 `.txt` 放到规则目录（`sdmc:/switch/VidFox/rules/`），影狐会读取其中所有 txt，和订阅合并并按接口地址去重。设置 → 采集站 → **读取本地 TXT 源** 立即重新读取；「清除订阅」保留这些文件里的采集站。
 - 规则仓库地址可以不写 `https://`（如 `github.com/Predidit/KazumiRules`）；输入框留空等于恢复默认仓库；更新失败时界面显示的是实际保存的地址。

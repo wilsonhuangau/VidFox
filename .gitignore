@@ -10,3 +10,5 @@ library/mbedtls-switch/
 release/
 resources/font/switch_font.ttf
 resources/font/switch_icons.ttf
+# wiliwili PSV builder image copies its GLES modules here on every run
+scripts/psv/module/

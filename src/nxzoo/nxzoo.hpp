@@ -19,7 +19,7 @@ struct AppInfo {
     std::string version;  // "0.3.0" (no leading v)
     std::string build;    // full label for reports, e.g. "0.3.0 (2026-12-03 10:00)"
     std::string dataDir;  // where nxzoo.json, the crash marker and logs live
-    std::string nroPath;  // the running NRO (argv[0] on Switch); updates replace this file
+    std::string nroPath;  // the running NRO (argv[0] on Switch, empty elsewhere); updates replace this file
     std::vector<std::string> logs;  // files under dataDir whose tail goes into crash reports
 };
 

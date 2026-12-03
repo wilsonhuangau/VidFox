@@ -72,6 +72,14 @@ VidFox is part of the [NX Zoo](https://wilsonhuangau.github.io/nx-zoo/en/) serie
 
 If you used KazumiNX before, VidFox moves its favourites, history and downloads from `/switch/KazumiNX/` to `/switch/VidFox/` on first launch and deletes the old `KazumiNX.nro`.
 
+### PS Vita (experimental)
+
+VidFox also builds for the PS Vita (after wiliwili's PSV port). It has **not been tested on real hardware yet**. You need a hacked Vita (HENkaku / Ensō) with VitaShell.
+
+1. Build `build-psv/VidFox.vpk` with `tools/build_psv.sh` (not in Releases yet).
+2. Copy the VPK to the Vita and install it from VitaShell.
+3. Data is kept in `ux0:data/VidFox`.
+
 <a id="help"></a>
 ## Help
 

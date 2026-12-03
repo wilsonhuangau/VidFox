@@ -21,12 +21,17 @@ fn default_root() -> String {
     String::from("sdmc:/switch/VidFox")
 }
 
-#[cfg(not(target_os = "horizon"))]
+#[cfg(target_os = "vita")]
+fn default_root() -> String {
+    String::from("ux0:data/VidFox")
+}
+
+#[cfg(not(any(target_os = "horizon", target_os = "vita")))]
 fn default_root() -> String {
     format!("{}/.vidfox", host::getenv("HOME").unwrap_or_else(|| String::from(".")))
 }
 
-/// sdmc:/switch/VidFox on Switch, ~/.vidfox on desktop (override: VIDFOX_HOME).
+/// sdmc:/switch/VidFox on Switch, ux0:data/VidFox on PS Vita, ~/.vidfox on desktop (override: VIDFOX_HOME).
 pub fn data_root() -> &'static str {
     &DATA_ROOT
 }

@@ -69,6 +69,14 @@
 
 以前用过 KazumiNX 的话，第一次启动时影狐会把 `/switch/KazumiNX/` 里的收藏、历史和下载移到 `/switch/VidFox/`，并删掉旧的 `KazumiNX.nro`。
 
+### PS Vita 版（实验性）
+
+影狐也能编译成 PS Vita 版（参照 wiliwili 的 PSV 移植），**还没在真机上测试过**。需要已破解（HENkaku / Ensō）并装了 VitaShell 的 Vita。
+
+1. 用 `tools/build_psv.sh` 编译出 `build-psv/VidFox.vpk`（暂时没有放进 Releases）。
+2. 把 VPK 复制到 Vita，在 VitaShell 里打开安装。
+3. 数据保存在 `ux0:data/VidFox`。
+
 ## 使用帮助
 
 ### 按键

@@ -2,14 +2,24 @@
 #include "app/ui.hpp"
 #include "core/threads.hpp"
 
+#ifdef __PSV__
+// PS Vita: OpenGL ES 2 (PVR_PSP2) through SDL2, as in borealis' sdl_video.cpp.
+#include <GLES2/gl2.h>
+#include <SDL2/SDL.h>
+#define NANOVG_GLES2
+#include <nanovg_gl.h>
+#define nvglCreateImageFromHandle nvglCreateImageFromHandleGLES2
+#else
 #include <glad/glad.h>
 #define NANOVG_GL3
 #include <nanovg_gl.h>
+#define nvglCreateImageFromHandle nvglCreateImageFromHandleGL3
+#include <GLFW/glfw3.h>
+#endif
 
 #ifdef __SWITCH__
 #include <switch.h>
 #endif
-#include <GLFW/glfw3.h>
 
 #ifdef __SWITCH__
 #include <malloc.h>
@@ -28,7 +38,11 @@ void heapPoolLog();  // heap_pool.cpp
 
 namespace {
 
+#ifdef __PSV__
+void* getProcAddress(void*, const char* name) { return SDL_GL_GetProcAddress(name); }
+#else
 void* getProcAddress(void*, const char* name) { return (void*)glfwGetProcAddress(name); }
+#endif
 
 std::string fmtSpeed(double v) {
     char buf[16];
@@ -124,6 +138,8 @@ void VideoView::initMpv() {
     // "auto-safe" leaves out nvtegra (the Switch's hardware decoder): software decoding then
     // keeps the CPU busy for the whole episode. NiuTV uses "auto" here too.
     opt("hwdec", "auto");
+#elif defined(__PSV__)
+    opt("hwdec", "vita-copy");  // the Vita's H.264 decoder
 #else
     opt("hwdec", "auto-safe");
 #endif
@@ -163,6 +179,17 @@ void VideoView::initMpv() {
     opt("vd-lavc-threads", "4");
     opt("vd-lavc-skiploopfilter", "all");
     opt("vd-lavc-fast", "yes");
+    opt("audio-channels", "stereo");
+    opt("tls-verify", "no");
+#elif defined(__PSV__)
+    // After wiliwili's PSV settings.
+    opt("config-dir", "ux0:data/VidFox");
+    opt("config", "yes");
+    opt("vd-lavc-threads", "4");
+    opt("vd-lavc-skiploopfilter", "all");
+    opt("vd-lavc-fast", "yes");
+    opt("fbo-format", "rgba8");
+    opt("video-latency-hacks", "yes");  // otherwise vo_wait_frame() is never woken up
     opt("audio-channels", "stereo");
     opt("tls-verify", "no");
 #endif
@@ -284,6 +311,9 @@ void VideoView::load(const kz::VideoSource& srcIn, double startSeconds, const st
     // A path without the device is on the SD card too.
     if (src.url.rfind("sdmc:/", 0) == 0 && src.url.size() > 5 && src.url.compare(src.url.size() - 5, 5, ".m3u8") == 0)
         src.url = src.url.substr(5);
+    // Same on the Vita, where a path needs its device: FFmpeg's file protocol takes "file:ux0:...".
+    if (src.url.rfind("ux0:", 0) == 0 && src.url.size() > 5 && src.url.compare(src.url.size() - 5, 5, ".m3u8") == 0)
+        src.url = "file:" + src.url;
     Logger::info("mpv: load {} (start {:.0f}s)", src.url, startSeconds);
     isEnded = false;
     started = true;
@@ -308,8 +338,13 @@ void VideoView::load(const kz::VideoSource& srcIn, double startSeconds, const st
     }
     mpv_set_property_string(mpv, "demuxer-lavf-o", lavf.c_str());
     std::string opts = startSeconds > 5 ? "start=" + std::to_string((int)startSeconds) : "";
+#ifdef __PSV__
+    // The Vita's libmpv is 0.36: loadfile <url> <flags> <options>
+    const char* cmd[] = {"loadfile", src.url.c_str(), "replace", opts.c_str(), nullptr};
+#else
     // libmpv >= 0.38 (Switch has 0.39): loadfile <url> <flags> <index> <options>
     const char* cmd[] = {"loadfile", src.url.c_str(), "replace", "-1", opts.c_str(), nullptr};
+#endif
     if (mpv_command(mpv, cmd) < 0) status = "无法打开视频地址";
     mpvUsed = true;
     logMemory("load");
@@ -515,15 +550,17 @@ struct GlStateGuard {
         glActiveTexture(GL_TEXTURE0);
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &tex);
         glGetIntegerv(GL_CURRENT_PROGRAM, &program);
-        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
         glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &arrayBuf);
-        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpackBuf);
         glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fbo);
         glGetIntegerv(GL_VIEWPORT, vp);
         glGetIntegerv(GL_UNPACK_ALIGNMENT, &unpackAlign);
+#ifndef __PSV__  // GLES 2 has no VAOs, pixel buffers or unpack row settings
+        glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &vao);
+        glGetIntegerv(GL_PIXEL_UNPACK_BUFFER_BINDING, &unpackBuf);
         glGetIntegerv(GL_UNPACK_ROW_LENGTH, &unpackRow);
         glGetIntegerv(GL_UNPACK_SKIP_PIXELS, &unpackSkipP);
         glGetIntegerv(GL_UNPACK_SKIP_ROWS, &unpackSkipR);
+#endif
         blend = glIsEnabled(GL_BLEND);
         scissor = glIsEnabled(GL_SCISSOR_TEST);
         depth = glIsEnabled(GL_DEPTH_TEST);
@@ -535,12 +572,14 @@ struct GlStateGuard {
         glBindFramebuffer(GL_FRAMEBUFFER, fbo);
         glViewport(vp[0], vp[1], vp[2], vp[3]);
         glPixelStorei(GL_UNPACK_ALIGNMENT, unpackAlign);
+#ifndef __PSV__
         glPixelStorei(GL_UNPACK_ROW_LENGTH, unpackRow);
         glPixelStorei(GL_UNPACK_SKIP_PIXELS, unpackSkipP);
         glPixelStorei(GL_UNPACK_SKIP_ROWS, unpackSkipR);
         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, unpackBuf);
-        glBindBuffer(GL_ARRAY_BUFFER, arrayBuf);
         glBindVertexArray(vao);
+#endif
+        glBindBuffer(GL_ARRAY_BUFFER, arrayBuf);
         glUseProgram(program);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, tex);
@@ -577,11 +616,17 @@ void VideoView::ensureFbo(int w, int h) {
     while (glGetError() != GL_NO_ERROR) {
     }  // drop errors left by earlier GL calls so the check below only sees ours
     // mpv may leave a pixel-unpack buffer bound; glTexImage2D(nullptr) would then read from it.
+#ifndef __PSV__
     glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0);
+#endif
     glActiveTexture(GL_TEXTURE0);
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);
+#ifdef __PSV__
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+#else
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+#endif
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -620,7 +665,7 @@ void VideoView::ensureFbo(int w, int h) {
     Logger::info("video: framebuffer {}x{}", w, h);
     fboW = w;
     fboH = h;
-    nvgImage = nvglCreateImageFromHandleGL3(vg, tex, w, h, NVG_IMAGE_NODELETE);
+    nvgImage = nvglCreateImageFromHandle(vg, tex, w, h, NVG_IMAGE_NODELETE);
     redraw = true;
 }
 

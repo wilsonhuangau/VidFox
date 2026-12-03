@@ -142,7 +142,7 @@ struct Easy {
 
 /// Transfers running at once (see `Easy::perform`).
 static ACTIVE: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
-const MAX_ACTIVE: usize = if cfg!(target_os = "horizon") { 24 } else { 32 }; // 16 segment workers + UI
+const MAX_ACTIVE: usize = if cfg!(target_os = "vita") { 12 } else if cfg!(target_os = "horizon") { 24 } else { 32 }; // 16 segment workers + UI
 const CURLE_SSL_CONNECT_ERROR: c_int = 35;
 
 impl Easy {
@@ -179,8 +179,8 @@ impl Easy {
         if timeout_sec > 0 {
             e.set_long(CURLOPT_TIMEOUT, timeout_sec as c_long);
         }
-        if cfg!(target_os = "horizon") {
-            // No CA bundle mbedTLS can use on the Switch; homebrew clients skip verification.
+        if cfg!(any(target_os = "horizon", target_os = "vita")) {
+            // No CA bundle mbedTLS can use on the Switch (or the Vita); homebrew clients skip verification.
             e.set_long(CURLOPT_SSL_VERIFYPEER, 0);
             e.set_long(CURLOPT_SSL_VERIFYHOST, 0);
             e.set_long(CURLOPT_BUFFERSIZE, 128 * 1024);

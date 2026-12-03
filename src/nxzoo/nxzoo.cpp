@@ -40,6 +40,26 @@ namespace nxzoo {
 const char* githubOwner() { return NXZOO_GITHUB_OWNER; }
 const char* crashEndpoint() { return NXZOO_CRASH_ENDPOINT; }
 
+// Platform shown in the User-Agent, and the release asset this build installs from.
+static std::string platformLabel() {
+#ifdef __SWITCH__
+    return "Nintendo Switch";
+#elif defined(__PSV__)
+    return "PS Vita";
+#elif defined(__APPLE__)
+    return "macOS";
+#else
+    return "desktop";
+#endif
+}
+static std::string packageExt() {
+#ifdef __PSV__
+    return ".vpk";
+#else
+    return ".nro";
+#endif
+}
+
 namespace {
 
 AppInfo g_app;
@@ -215,13 +235,15 @@ CURL* easy(const std::string& url, long timeoutSec) {
     curl_easy_setopt(c, CURLOPT_CONNECTTIMEOUT, 15L);
     curl_easy_setopt(c, CURLOPT_TIMEOUT, timeoutSec);
     curl_easy_setopt(c, CURLOPT_NOSIGNAL, 1L);
-    curl_easy_setopt(c, CURLOPT_USERAGENT, (g_app.id + "/" + g_app.version + " (Nintendo Switch; NX Zoo)").c_str());
+    curl_easy_setopt(c, CURLOPT_USERAGENT, (g_app.id + "/" + g_app.version + " (" + platformLabel() + "; NX Zoo)").c_str());
     curl_easy_setopt(c, CURLOPT_NOPROGRESS, 0L);
     curl_easy_setopt(c, CURLOPT_XFERINFOFUNCTION, onProgress);
     curl_easy_setopt(c, CURLOPT_XFERINFODATA, nullptr);
 #ifdef __SWITCH__
     // Downloads replace the app itself: always verify (bundled Mozilla CA list).
     curl_easy_setopt(c, CURLOPT_CAINFO, "romfs:/nxzoo/cacert.pem");
+#elif defined(__PSV__)
+    curl_easy_setopt(c, CURLOPT_CAINFO, "app0:resources/nxzoo/cacert.pem");
 #endif
     curl_easy_setopt(c, CURLOPT_SSL_VERIFYPEER, 1L);
     curl_easy_setopt(c, CURLOPT_SSL_VERIFYHOST, 2L);
@@ -323,6 +345,8 @@ void dialog(const std::string& text, std::vector<std::pair<std::string, std::fun
 std::string platformName() {
 #ifdef __SWITCH__
     return "switch";
+#elif defined(__PSV__)
+    return "psvita";
 #elif defined(__APPLE__)
     return "macos";
 #else
@@ -467,14 +491,14 @@ Release latestRelease() {
     rel.tag = j.value("tag_name", "");
     rel.notes = j.value("body", "");
     for (auto& a : j.value("assets", json::array())) {
-        if (a.value("name", "") == g_app.id + ".nro") {
+        if (a.value("name", "") == g_app.id + packageExt()) {
             rel.url = a.value("browser_download_url", "");
             rel.size = a.value("size", 0LL);
             std::string d = a.value("digest", "");  // "sha256:<hex>"
             if (d.rfind("sha256:", 0) == 0) rel.digest = d.substr(7);
         }
     }
-    if (rel.url.empty()) rel.error = "这个版本没有 " + g_app.id + ".nro";
+    if (rel.url.empty()) rel.error = "这个版本没有 " + g_app.id + packageExt();
     return rel;
 }
 
@@ -494,11 +518,16 @@ std::string shortNotes(const std::string& md) {
 
 void downloadUpdate(Release rel) {
     run([rel] {
+#ifdef __PSV__
+        // A VPK cannot replace itself: download it next to the data and let VitaShell install it.
+        std::string part = path(g_app.id + "-" + rel.tag + ".vpk");
+#else
         if (g_app.nroPath.empty()) {
             notify("桌面版请到 GitHub 下载新版本：" + repoUrl());
             return;
         }
         std::string part = g_app.nroPath + ".new";
+#endif
         std::string err;
         int lastPct = -1;
         bool ok = download(rel.url, part,
@@ -526,6 +555,11 @@ void downloadUpdate(Release rel) {
             notify("更新下载失败：" + err);
             return;
         }
+#ifdef __PSV__
+        dialog(rel.tag + " 已下载并校验通过：\n" + part + "\n\n退出后用 VitaShell 打开这个文件安装。",
+               {{"稍后", nullptr}, {"现在退出", [] { brls::Application::quit(); }}});
+        return;
+#endif
         {
             std::lock_guard<std::mutex> l(g_mu);
             g_pendingUpdate = part;

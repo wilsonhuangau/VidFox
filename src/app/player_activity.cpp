@@ -65,7 +65,7 @@ void PlayerActivity::onContentAvailable() {
     v->registerAction("左摇杆按下", BUTTON_LSB, [v](View*) { v->seekRelative(-5); return true; }, true);
     v->registerAction("右摇杆按下", BUTTON_RSB, [v](View*) { v->seekRelative(5); return true; }, true);
 
-#ifndef __SWITCH__
+#if !defined(__SWITCH__) && !defined(__PSV__)
     // Desktop keyboard shortcuts (borealis only maps arrows / Enter / Esc to the gamepad).
     v->registerAction(BrlsKeyCombination(BRLS_KBD_KEY_SPACE), [v](View*) { v->togglePause(); return true; });
     v->registerAction(BrlsKeyCombination(BRLS_KBD_KEY_LEFT_BRACKET), [v](View*) { v->stepSpeed(-1); return true; });
