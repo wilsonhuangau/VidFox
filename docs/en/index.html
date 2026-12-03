@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>VidFox · Anime, movies and TV shows on your Switch</title>
+<meta name="description" content="VidFox ports the rule engine of the open-source anime app Kazumi to the Switch, rewritten in C++ / Rust, with an mpv-based player. Besides anime, it plays movies and TV shows from MacCMS-style video APIs, with recommendations and metadata from Bangumi and Douban. VidFox ships no rules or video sources: like Kazumi, anime rules are downloaded from the official Kazumi rule repo by default, and movie/TV subscriptions are added by the user.">
+<meta property="og:title" content="VidFox · Anime, movies and TV shows on your Switch">
+<meta property="og:description" content="VidFox ports the rule engine of the open-source anime app Kazumi to the Switch, rewritten in C++ / Rust, with an mpv-based player. Besides anime, it plays movies and TV shows from MacCMS-style video APIs, with recommendations and metadata from Bangumi and Douban. VidFox ships no rules or video sources: like Kazumi, anime rules are downloaded from the official Kazumi rule repo by default, and movie/TV subscriptions are added by the user.">
+<meta name="theme-color" content="#141418">
+<link rel="alternate" hreflang="zh-CN" href="https://wilsonhuangau.github.io/VidFox/">
+<link rel="alternate" hreflang="en" href="https://wilsonhuangau.github.io/VidFox/en/">
+<link rel="icon" href="../assets/logo.svg">
+<link rel="stylesheet" href="../assets/site.css">
+<style>:root{--accent:#E07F52}</style>
+</head>
+<body id="top" data-repo="wilsonhuangau/VidFox">
+<nav class="bar"><div class="wrap">
+  <a class="brand" href="#top"><img src="../assets/logo.svg" alt="" width="28" height="28">VidFox<span>影狐</span></a>
+  <div class="links"><a href="#features">Features</a><a href="#shots">Screenshots</a><a href="#install">Install</a><a href="#help">Help</a><a href="#changelog">Changelog</a><a class="lang" href="../" hreflang="zh-CN">中文</a><a href="https://github.com/wilsonhuangau/VidFox">GitHub</a></div>
+</div></nav>
+
+<header class="hero wrap">
+  <img class="icon" src="../assets/logo.svg" alt="VidFox" width="128" height="128">
+  <h1>VidFox<span>影狐</span></h1>
+  <p class="tagline">Anime, movies and TV shows on your Switch</p>
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/wilsonhuangau/VidFox/releases/latest">Download latest <span data-latest></span></a>
+    <a class="btn" href="https://github.com/wilsonhuangau/VidFox">View on GitHub</a>
+  </div>
+  <p class="intro">VidFox ports the rule engine of the open-source anime app Kazumi to the Switch, rewritten in C++ / Rust, with an mpv-based player. Besides anime, it plays movies and TV shows from MacCMS-style video APIs, with recommendations and metadata from Bangumi and Douban. VidFox ships no rules or video sources: like Kazumi, anime rules are downloaded from the official Kazumi rule repo by default, and movie/TV subscriptions are added by the user.</p>
+  <div class="device"><img src="../screenshots/movies.jpg" alt="VidFox screenshot"></div>
+</header>
+
+<section id="features" class="wrap">
+  <h2>Features</h2>
+  <div class="grid">
+    <div class="card"><h3>Three modes</h3><p>ZL / ZR switch between Anime, Movies and TV, each with its own recommendations, search, favourites, history and downloads.</p></div>
+    <div class="card"><h3>No bundled sources</h3><p>VidFox is only a player: the package contains no rules or video APIs. Anime rules come from the official Kazumi rule repo by default; movies and TV accept LibreTV / MoonTV / TVBox subscriptions that you add yourself.</p></div>
+    <div class="card"><h3>Sources that play</h3><p>Searches several sources in parallel, checks in the background which ones actually play, and lists only those, with their speed. Movie and TV charts and metadata come from Douban.</p></div>
+    <div class="card"><h3>Ad skipping</h3><p>Detects and skips ad segments inserted into m3u8 streams, and strips them from downloads too.</p></div>
+    <div class="card"><h3>Offline downloads</h3><p>HLS (including encrypted) and MP4; pause, resume, continue after a restart, watch offline.</p></div>
+    <div class="card"><h3>A capable player</h3><p>Hardware decoding, 0.5–3x speed, seeking, aspect ratio, auto next episode, resume position.</p></div>
+    <div class="card"><h3>Online update</h3><p>Checks GitHub for new versions, verifies SHA-256, and swaps in the new version when you quit.</p></div>
+    <div class="card"><h3>Crash reports</h3><p>After an unexpected exit, upload a privacy-scrubbed report with one tap to help fix the problem.</p></div>
+  </div>
+</section>
+
+<section id="shots" class="wrap">
+  <h2>Screenshots</h2>
+  <div class="shots">
+      <figure><img src="../screenshots/movies.jpg" alt="Movie recommendations" loading="lazy" data-zoom><figcaption>Movie recommendations</figcaption></figure>
+      <figure><img src="../screenshots/anime.jpg" alt="Anime recommendations" loading="lazy" data-zoom><figcaption>Anime recommendations</figcaption></figure>
+      <figure><img src="../screenshots/detail.jpg" alt="Series details" loading="lazy" data-zoom><figcaption>Series details</figcaption></figure>
+      <figure><img src="../screenshots/schedule.jpg" alt="Daily schedule" loading="lazy" data-zoom><figcaption>Daily schedule</figcaption></figure>
+      <figure><img src="../screenshots/tv.jpg" alt="TV shows" loading="lazy" data-zoom><figcaption>TV shows</figcaption></figure>
+      <figure><img src="../screenshots/settings.jpg" alt="Settings" loading="lazy" data-zoom><figcaption>Settings</figcaption></figure>
+  </div>
+  
+</section>
+
+<section id="install" class="wrap">
+  <h2>Install</h2>
+  <ol class="steps"><li>Download <code>VidFox.nro</code> from <a href="https://github.com/wilsonhuangau/VidFox/releases/latest">Releases</a>.</li><li>Copy it to <code>/switch/VidFox/VidFox.nro</code> on the SD card.</li><li><b>Hold R while launching any game</b> to open hbmenu in full mode, then start VidFox. Applet mode, opened from the Album, has too little memory and videos often fail to play.</li></ol>
+  <p class="dim">Full instructions are in the <a href="https://github.com/wilsonhuangau/VidFox/blob/main/README.en.md">README</a>; to build from source, see the <a href="https://github.com/wilsonhuangau/VidFox/blob/main/docs/DEVELOPMENT.md">development docs</a> (in Chinese).</p>
+</section>
+
+<section id="help" class="wrap">
+  <h2>Help</h2>
+  <h3>Controls</h3>
+  <div class="table"><table><thead><tr><th>Where</th><th>Button</th><th>Action</th></tr></thead><tbody>
+    <tr><td>Home</td><td><kbd>ZL / ZR</kbd></td><td>Switch Anime / Movies / TV</td></tr>
+    <tr><td>Lists</td><td><kbd>A / B</kbd></td><td>Open / back</td></tr>
+    <tr><td>Cover cards</td><td><kbd>X</kbd></td><td>Favourite</td></tr>
+    <tr><td>Series page · episodes</td><td><kbd>A / X / Y</kbd></td><td>Play / download / download all</td></tr>
+    <tr><td>Player</td><td><kbd>A</kbd></td><td>Pause / resume</td></tr>
+    <tr><td>Player</td><td><kbd>← / →</kbd></td><td>Back / forward 10 s</td></tr>
+    <tr><td>Player</td><td><kbd>L / R</kbd></td><td>Back / forward 90 s</td></tr>
+    <tr><td>Player</td><td><kbd>ZL / ZR</kbd></td><td>Slower / faster</td></tr>
+    <tr><td>Player</td><td><kbd>↑ / ↓</kbd></td><td>Volume</td></tr>
+    <tr><td>Player</td><td><kbd>Y / −</kbd></td><td>Next / previous episode</td></tr>
+    <tr><td>Player</td><td><kbd>B</kbd></td><td>Exit (progress is saved)</td></tr>
+  </tbody></table></div>
+  <h3>FAQ</h3>
+  <div class="faq">
+    <details><summary>Search finds nothing or playback fails?</summary><p>Videos come from third-party sites, which go offline or block regions often. Open Settings → Rules → Test sources and VidFox disables the dead sources; you can also update rules from your rule repo. Sources that need a captcha or JavaScript cannot work on the Switch.</p></details>
+    <details><summary>"Out of video memory" or the app quits during playback?</summary><p>Run it in full mode (hold R while launching a game to open hbmenu), not from the Album.</p></details>
+    <details><summary>Nothing shows up the first time?</summary><p>VidFox ships no sources. In Anime mode, press "Update rules" under Settings → Rules to download rules from the rule repo (the official Kazumi rule repo by default); in Movies / TV mode, enter a subscription under Settings → Video APIs → Subscription URL. Only use content sources you have the right to access.</p></details>
+    <details><summary>Which subscription formats work?</summary><p>In Movies or TV mode, enter the URL of a LibreTV / MoonTV config.json, a TVBox config or a [{name, api}] list under Settings → Video APIs → Subscription URL.</p></details>
+    <details><summary>What does a crash report contain?</summary><p>Nothing is sent until you tap "Upload": the version, system version, crash location and the last 150 log lines, with passwords, tokens, cookies and the last two parts of IP addresses removed. Reports are public in GitHub Issues.</p></details>
+  </div>
+  <p class="dim">Can't find an answer? <a href="https://github.com/wilsonhuangau/VidFox/issues">Open an issue on GitHub</a>.</p>
+</section>
+
+<section id="changelog" class="wrap">
+  <h2>Changelog</h2>
+  <div class="releases" data-releases><p class="dim">Loading GitHub Releases…</p></div>
+  <p class="dim"><a href="https://github.com/wilsonhuangau/VidFox/blob/main/CHANGELOG.md">Full changelog</a> · <a href="https://github.com/wilsonhuangau/VidFox/blob/main/THIRD_PARTY.md">Third-party components and licenses</a></p>
+</section>
+
+<section id="series" class="wrap">
+  <h2>The NX Zoo series</h2>
+  <p class="lead">Switch homebrew apps with one design and one feel.</p>
+  <div class="series">
+    <a class="app current" href="#top" style="--accent:#E07F52">
+      <img src="https://raw.githubusercontent.com/wilsonhuangau/VidFox/main/docs/assets/logo.svg" alt="" width="64" height="64" loading="lazy">
+      <div><b>VidFox <span>影狐</span></b><small>Anime, movies and TV shows on your Switch</small></div></a>
+    <a class="app" href="https://wilsonhuangau.github.io/Comicat/en/" style="--accent:#A99BE0">
+      <img src="https://raw.githubusercontent.com/wilsonhuangau/Comicat/main/docs/assets/logo.svg" alt="" width="64" height="64" loading="lazy">
+      <div><b>Comicat <span>漫猫</span></b><small>Read manga on your Switch</small></div></a>
+    <a class="app" href="https://wilsonhuangau.github.io/NiuTV/en/" style="--accent:#8EAEDC">
+      <img src="https://raw.githubusercontent.com/wilsonhuangau/NiuTV/main/docs/assets/logo.svg" alt="" width="64" height="64" loading="lazy">
+      <div><b>NiuTV <span>牛影</span></b><small>Watch the movies and shows on your fnOS NAS from your Switch</small></div></a>
+    <a class="app" href="https://wilsonhuangau.github.io/SaveSquirrel/en/" style="--accent:#93C2A0">
+      <img src="https://raw.githubusercontent.com/wilsonhuangau/SaveSquirrel/main/docs/assets/logo.svg" alt="" width="64" height="64" loading="lazy">
+      <div><b>SaveSquirrel <span>囤囤鼠</span></b><small>Your own Switch cloud saves, plus a Steam-like game library</small></div></a>
+  </div>
+</section>
+
+<footer class="wrap">
+  <p>VidFox is only a player. It does not include, provide or store any video, rule or source; content comes from third-party rule repos and subscriptions added by the user, has nothing to do with this project, and belongs to its copyright holders. Not affiliated with Nintendo, Kazumi or any video site.<br>Open source under the GPL-3.0 license.</p>
+  <p class="dim">NX Zoo · Nintendo Switch homebrew series · <a href="https://wilsonhuangau.github.io/nx-zoo/en/">Series home</a> · <a href="https://github.com/wilsonhuangau">GitHub</a> · <a href="../" hreflang="zh-CN">中文</a></p>
+</footer>
+<script>// NX Zoo product pages: latest version on the download button, release notes from GitHub, lightbox.
+(function () {
+  const repo = document.body.dataset.repo;
+  const en = document.documentElement.lang === 'en';
+  const T = en
+    ? { pre: ' · pre-release', none: 'No releases yet.', fail: 'Could not load GitHub Releases right now; see the full changelog.' }
+    : { pre: ' · 预览版', none: '还没有发布版本。', fail: '暂时无法读取 GitHub Releases，请查看完整更新日志。' };
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // Tiny Markdown subset for release notes: headings, bullet lists, bold, code, links.
+  function md(src) {
+    const out = [];
+    let list = false;
+    const inline = (t) => esc(t)
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2">$1</a>');
+    for (const raw of String(src || '').split(/\r?\n/)) {
+      const line = raw.trimEnd();
+      const li = /^\s*[-*] (.*)/.exec(line);
+      if (li) { if (!list) { out.push('<ul>'); list = true; } out.push('<li>' + inline(li[1]) + '</li>'); continue; }
+      if (list) { out.push('</ul>'); list = false; }
+      const h = /^#{1,6} (.*)/.exec(line);
+      if (h) out.push('<h4>' + inline(h[1]) + '</h4>');
+      else if (line) out.push('<p>' + inline(line) + '</p>');
+    }
+    if (list) out.push('</ul>');
+    return out.join('');
+  }
+  if (repo) {
+    fetch('https://api.github.com/repos/' + repo + '/releases?per_page=5', { headers: { Accept: 'application/vnd.github+json' } })
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then((list) => {
+        const box = document.querySelector('[data-releases]');
+        const latest = document.querySelector('[data-latest]');
+        const rel = list.filter((x) => !x.draft);
+        if (latest && rel[0]) latest.textContent = rel[0].tag_name;
+        if (!box) return;
+        if (!rel.length) { box.innerHTML = '<p class="dim center">' + T.none + '</p>'; return; }
+        box.innerHTML = rel.map((x) => '<div class="release"><h3><a href="' + x.html_url + '">' + esc(x.name || x.tag_name) + '</a><small>' +
+          esc((x.published_at || '').slice(0, 10)) + (x.prerelease ? T.pre : '') + '</small></h3><div class="body">' + md(x.body) + '</div></div>').join('');
+      })
+      .catch(() => {
+        const box = document.querySelector('[data-releases]');
+        if (box) box.innerHTML = '<p class="dim center">' + T.fail + '</p>';
+      });
+  }
+  document.addEventListener('click', (e) => {
+    const img = e.target.closest('[data-zoom]');
+    if (img) {
+      const z = document.createElement('div');
+      z.className = 'zoom';
+      z.innerHTML = '<img src="' + img.src + '" alt="">';
+      z.addEventListener('click', () => z.remove());
+      document.body.appendChild(z);
+    }
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('.zoom').forEach((z) => z.remove()); });
+})();
+</script>
+</body>
+</html>

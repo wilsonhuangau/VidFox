@@ -15,7 +15,8 @@
   <a href="https://github.com/wilsonhuangau/VidFox/releases/latest">下载</a> ·
   <a href="#使用帮助">使用帮助</a> ·
   <a href="CHANGELOG.md">更新日志</a> ·
-  <a href="https://github.com/wilsonhuangau/VidFox/issues">问题反馈</a>
+  <a href="https://github.com/wilsonhuangau/VidFox/issues">问题反馈</a> ·
+  <a href="README.en.md">English</a>
 </p>
 
 ---
