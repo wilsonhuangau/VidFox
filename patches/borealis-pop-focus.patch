@@ -1,0 +1,38 @@
+diff --git a/library/lib/core/application.cpp b/library/lib/core/application.cpp
+--- a/library/lib/core/application.cpp
++++ b/library/lib/core/application.cpp
+@@ -944,6 +1056,15 @@ bool Application::popActivity(TransitionAnimation animation, std::function<void(
+         Application::focusStack.pop_back();
+     }
+ 
++    // The restore above can leave focus inside the activity being closed (empty or stale
++    // focus stack, or a restore target that cannot take focus). Focus would then dangle once
++    // `last` is deleted, and the next button press reads freed memory in handleAction.
++    if (toShow && Application::currentFocus && Application::currentFocus->getParentActivity() == last)
++    {
++        Logger::warning("popActivity: focus was still inside the closing activity, moving it");
++        Application::giveFocus(toShow->getContentView());
++    }
++
+     // Hide animation (and show previous activity, if any)
+     last->hide([last, cb, free]()
+         {
+@@ -955,6 +1076,18 @@ bool Application::popActivity(TransitionAnimation animation, std::function<void(
+             }
+         }
+         cb();
++        if (free)
++        {
++            // The current focus must not point into the activity about to be freed.
++            if (Application::currentFocus && Application::currentFocus->getParentActivity() == last)
++            {
++                Application::currentFocus = nullptr;
++                if (!activitiesStack.empty())
++                    Application::giveFocus(activitiesStack.back()->getContentView());
++                brls::Logger::warning("popActivity: focus still inside the deleted activity, moved to {}",
++                    Application::currentFocus ? Application::currentFocus->describe() : "nothing");
++            }
++        }
+         brls::Logger::debug("Start delete top activity");
+         if(free) delete last;
+         brls::Logger::debug("Top activity deleted");

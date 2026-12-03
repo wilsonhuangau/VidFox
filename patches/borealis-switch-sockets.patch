@@ -1,0 +1,70 @@
+diff --git a/library/lib/platforms/switch/switch_wrapper.c b/library/lib/platforms/switch/switch_wrapper.c
+index 3faad3b4..8ee977a8 100644
+--- a/library/lib/platforms/switch/switch_wrapper.c
++++ b/library/lib/platforms/switch/switch_wrapper.c
+@@ -22,6 +22,13 @@
+ 
+ static int nxlink_sock = -1;
+ 
++// Last step userAppExit reached; the app's quit watchdog reports it if quitting hangs.
++const char* volatile brls_quit_step = 0;
++// Set by the app when HTTP transfers could not be stopped before quitting: closing the socket
++// service under a thread still in a socket call crashes or hangs, so it is left to the
++// process exit (the process ends right after, see __nx_applet_exit_mode).
++volatile int brls_skip_socket_exit = 0;
++
+ void userAppInit()
+ {
+     printf("userAppInit\n");
+@@ -32,8 +39,13 @@ void userAppInit()
+     AppletType at        = appletGetAppletType();
+     if (at == AppletType_Application || at == AppletType_SystemApplication)
+     {
+-        cfg.num_bsd_sessions = 12; // default is 3
++        cfg.num_bsd_sessions = 16; // default is 3; VidFox downloads with 8 connections
+         cfg.sb_efficiency    = 8; // default is 4
++        // Bigger TCP receive windows: with the default 256 KB cap one connection to a far
++        // server (200 ms RTT) tops out near 1.3 MB/s. Transfer memory used:
++        // (tx_max + rx_max) * sb_efficiency = (256 KB + 1 MB) * 8 = 10 MB.
++        cfg.tcp_rx_buf_size     = 0x40000;  // default 0x10000
++        cfg.tcp_rx_buf_max_size = 0x100000; // default 0x40000
+         socketInitialize(&cfg);
+     }
+     else
+@@ -61,24 +73,35 @@ void userAppExit()
+     printf("userAppExit\n");
+ 
+     // backlight
++    brls_quit_step = "userAppExit: lblExit";
+     lblExit();
+     // network state
++    brls_quit_step = "userAppExit: nifmExit";
+     nifmExit();
+     // power state
++    brls_quit_step = "userAppExit: psmExit";
+     psmExit();
+     // system language...
++    brls_quit_step = "userAppExit: setExit";
+     setExit();
+     // system theme, system version...
++    brls_quit_step = "userAppExit: setsysExit";
+     setsysExit();
+     // system font
++    brls_quit_step = "userAppExit: plExit";
+     plExit();
+ 
++    brls_quit_step = "userAppExit: romfsExit";
+     romfsExit();
+ 
+     if (nxlink_sock != -1)
+         close(nxlink_sock);
+ 
+-    socketExit();
++    brls_quit_step = "userAppExit: socketExit";
++    if (!brls_skip_socket_exit)
++        socketExit();
+ 
++    brls_quit_step = "userAppExit: appletUnlockExit";
+     appletUnlockExit();
++    brls_quit_step = "libnx service exit";
+ }

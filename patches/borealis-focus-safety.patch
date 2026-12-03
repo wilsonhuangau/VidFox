@@ -1,0 +1,38 @@
+diff --git a/library/lib/core/application.cpp b/library/lib/core/application.cpp
+index a45103da..00e2c80e 100644
+--- a/library/lib/core/application.cpp
++++ b/library/lib/core/application.cpp
+@@ -820,14 +820,17 @@ void Application::exit()
+     Logger::info("Exiting...");
+ 
+     Application::clear();
++    Logger::info("Exiting: activities deleted");
+ 
+     // Free views deletion pool
+     for (auto view : Application::deletionPool)
+         delete view;
+ 
+     Application::deletionPool.clear();
++    Logger::info("Exiting: deletion pool freed");
+ 
+     Threading::stop();
++    Logger::info("Exiting: task thread stopped");
+ 
+     exitDoneEvent.fire();
+ 
+diff --git a/library/lib/core/box.cpp b/library/lib/core/box.cpp
+index 732b3f82..4aaee29b 100644
+--- a/library/lib/core/box.cpp
++++ b/library/lib/core/box.cpp
+@@ -222,6 +222,11 @@ void Box::removeView(View* view, bool free)
+         YGNodeRemoveChild(this->ygNode, view->getYGNode());
+     this->children.erase(this->children.begin() + index);
+ 
++    // Forget it as the remembered focus target: getDefaultFocus() would otherwise
++    // dereference it after it is freed (navigating back into this box crashes).
++    if (this->lastFocusedView == view)
++        this->lastFocusedView = nullptr;
++
+     // Update parent userdata
+     for (size_t i = index; i < this->children.size(); i++)
+     {
