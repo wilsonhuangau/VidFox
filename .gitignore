@@ -1,0 +1,12 @@
+build-*/
+build-switch.log
+build-switch.cfg.log
+tools/cli/build/
+.DS_Store
+library/ffmpeg-switch/
+rust/target/
+library/curl-switch/
+library/mbedtls-switch/
+release/
+resources/font/switch_font.ttf
+resources/font/switch_icons.ttf

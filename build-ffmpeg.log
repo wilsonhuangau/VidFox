@@ -1,0 +1,14 @@
+ffmpeg-7.1.tar.xz: OK
+Enabled protocols:
+crypto                  http                    tcp
+data                    httpproxy               tls
+file                    https                   udp
+libavcodec.a
+libavfilter.a
+libavformat.a
+libavutil.a
+libpostproc.a
+libswresample.a
+libswscale.a
+pkgconfig
+exit 0

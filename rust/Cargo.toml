@@ -1,0 +1,24 @@
+[package]
+name = "kazumi-core"
+version = "0.1.0"
+edition = "2021"
+description = "VidFox core: rules, XPath engine, HTTP, downloader and stores (no_std + alloc, C ABI)"
+
+[lib]
+crate-type = ["staticlib"]
+path = "src/lib.rs"
+
+[dependencies]
+serde = { version = "1", default-features = false, features = ["derive", "alloc"] }
+serde_json = { version = "1", default-features = false, features = ["alloc"] }
+aes = { version = "0.8", default-features = false }
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
+opt-level = 2
+lto = true
+codegen-units = 1
+debug = 1

@@ -1,0 +1,245 @@
+--- a/library/include/borealis/core/application.hpp
++++ b/library/include/borealis/core/application.hpp
+@@ -18,6 +18,7 @@
+ 
+ #pragma once
+ 
++#include <atomic>
+ #include <borealis/core/activity.hpp>
+ #include <borealis/core/audio.hpp>
+ #include <borealis/core/font.hpp>
+@@ -208,7 +209,31 @@
+      * Sets whether BUTTON_START will globally be used to close the application.
+      */
+     static void setGlobalQuit(bool enabled);
++
++    /**
++     * Idle rendering (Switch; elsewhere the deactivation settings below already do this).
++     * When enabled, a frame is drawn only when something may have changed: input in the last
++     * second, a running animation, a requestFrame() call, or at least every 250 ms. In between,
++     * the main loop still polls input, runs tickings and sync tasks, then sleeps instead of
++     * drawing the same picture again at 60 fps.
++     */
++    static void setIdleRendering(bool enabled);
++
++    /**
++     * Asks for a frame to be drawn soon (wakes the idle main loop). Safe from any thread:
++     * views that animate on their own (video, custom physics) call it while they change.
++     */
++    static void requestFrame();
++
++    /**
++     * True while the loop is idle (no input, no animation): views can skip time-based effects
++     * that would only step at the idle rate.
++     */
++    static bool isIdle();
+ 
++    /** Frames drawn since start (for power logging). */
++    static uint64_t getRenderedFrames();
++
+     static void setFPSStatus(bool enabled);
+     static bool getFPSStatus();
+     static size_t getFPS();
+@@ -410,6 +435,15 @@
+     inline static bool deactivatedBehavior = false;
+     inline static bool activeEvent         = false;
+     inline static Time lastActiveTime      = 0;
++    inline static bool idleRendering           = false;
++    inline static std::atomic<bool> frameRequested{false};
++    inline static Time busyUntil               = 0;
++    inline static Time lastRenderTime          = 0;
++    inline static bool idleNow                 = false;
++    inline static uint64_t renderedFrames      = 0;
++    static bool shouldRender();
++    static void idleWait();
++
+     inline static int deactivatedFPS       = 5; // FPS 5
+     inline static int deactivatedTime      = 5000000; // 5s
+ 
+--- a/library/lib/core/application.cpp
++++ b/library/lib/core/application.cpp
+@@ -25,6 +25,10 @@
+ 
+ #include <algorithm>
+ #include <borealis/core/application.hpp>
++#include <borealis/core/animation.hpp>
++#ifdef __SWITCH__
++#include <switch.h>
++#endif
+ #include <borealis/core/font.hpp>
+ #include <borealis/core/i18n.hpp>
+ #include <borealis/core/thread.hpp>
+@@ -197,8 +201,17 @@
+ #endif
+     Ticking::updateTickings();
+ 
+-    // Render
+-    Application::frame();
++    // Render (with idle rendering: only when something may have changed)
++    if (Application::shouldRender())
++    {
++        Application::frame();
++        Application::renderedFrames++;
++        Application::lastRenderTime = getCPUTimeUsec();
++    }
++    else
++    {
++        Application::idleWait();
++    }
+ 
+     // Run sync functions
+     Threading::performSyncTasks();
+@@ -255,6 +268,14 @@
+     return controllerState;
+ }
+ 
++namespace
++{
++// Idle rendering (see Application::setIdleRendering).
++constexpr Time kInputBusyUs  = 1000000; // keep drawing at full rate this long after input
++constexpr Time kIdleFrameUs  = 250000; // and at least this often while idle
++constexpr int64_t kIdlePollNs = 16000000; // idle loop: input polled about 60 times a second
++} // namespace
++
+ void Application::processInput()
+ {
+     static ControllerState oldControllerState = {};
+@@ -403,6 +424,17 @@
+     }
+ 
+     oldControllerState = controllerState;
++
++    // Idle rendering: any button, stick or touch keeps the loop drawing at full rate.
++    {
++        bool input = !touchState.empty() || mouseState.view != nullptr;
++        for (int i = 0; i < _BUTTON_MAX && !input; i++)
++            input = controllerState.buttons[i];
++        for (int i = 0; i < _AXES_MAX && !input; i++)
++            input = std::fabs(controllerState.axes[i]) > 0.15f;
++        if (input)
++            Application::busyUntil = cpuTime + kInputBusyUs;
++    }
+ 
+     // Trigger keyboard events
+     const bool ctrlPressed  = inputManager->getKeyboardKeyState(BRLS_KBD_KEY_LEFT_CONTROL) || inputManager->getKeyboardKeyState(BRLS_KBD_KEY_RIGHT_CONTROL);
+@@ -651,6 +683,83 @@
+     return Application::deactivatedBehavior;
+ }
+ 
++// ---- idle rendering ------------------------------------------------------------------------------
++
++namespace
++{
++
++#ifdef __SWITCH__
++UEvent frameEvent;
++std::atomic<bool> frameEventReady { false };
++#endif
++
++bool animationRunning()
++{
++    // Timers tick forever and draw nothing themselves; animations do.
++    for (Ticking* t : Ticking::runningTickings)
++        if (dynamic_cast<Animatable*>(t))
++            return true;
++    return false;
++}
++} // namespace
++
++void Application::setIdleRendering(bool enabled)
++{
++    Application::idleRendering = enabled;
++#ifdef __SWITCH__
++    if (enabled && !frameEventReady)
++    {
++        ueventCreate(&frameEvent, true);
++        frameEventReady = true;
++    }
++#endif
++}
++
++void Application::requestFrame()
++{
++    Application::frameRequested = true;
++#ifdef __SWITCH__
++    if (frameEventReady)
++        ueventSignal(&frameEvent);
++#endif
++}
++
++bool Application::isIdle()
++{
++    return Application::idleNow;
++}
++
++uint64_t Application::getRenderedFrames()
++{
++    return Application::renderedFrames;
++}
++
++bool Application::shouldRender()
++{
++    Application::idleNow = false;
++    if (!Application::idleRendering)
++        return true;
++    Time now = getCPUTimeUsec();
++    bool requested = Application::frameRequested.exchange(false);
++    if (now < Application::busyUntil || animationRunning())
++        return true;
++    Application::idleNow = true;
++    return requested || now - Application::lastRenderTime >= kIdleFrameUs;
++}
++
++void Application::idleWait()
++{
++#ifdef __SWITCH__
++    // No swap to wait on: sleep until a frame is requested or it is time to poll input again.
++    if (frameEventReady)
++        waitSingle(waiterForUEvent(&frameEvent), kIdlePollNs);
++    else
++        svcSleepThread(kIdlePollNs);
++#else
++    std::this_thread::sleep_for(std::chrono::nanoseconds(kIdlePollNs));
++#endif
++}
++
+ bool Application::hasActiveEvent()
+ {
+ #ifdef __SWITCH__
+--- a/library/lib/core/thread.cpp
++++ b/library/lib/core/thread.cpp
+@@ -17,6 +17,7 @@
+ #include <libretro-common/retro_timers.h>
+ 
+ #include <borealis/core/logger.hpp>
++#include <borealis/core/application.hpp>
+ #include <borealis/core/thread.hpp>
+ #include <exception>
+ 
+@@ -66,8 +67,12 @@
+ 
+ void Threading::sync(const std::function<void()>& func)
+ {
+-    std::lock_guard<std::mutex> guard(m_sync_mutex);
+-    m_sync_functions.push_back(func);
++    {
++        std::lock_guard<std::mutex> guard(m_sync_mutex);
++        m_sync_functions.push_back(func);
++    }
++    // The task will change something on screen: draw a frame after it runs.
++    Application::requestFrame();
+ }
+ 
+ void Threading::async(const std::function<void()>& task)
+--- a/library/lib/core/animation.cpp
++++ b/library/lib/core/animation.cpp
+@@ -101,7 +101,8 @@
+ 
+ void updateHighlightAnimation()
+ {
+-    if (!Application::hasActiveEvent())
++    // Idle: keep the highlight still (it would only step at the idle frame rate).
++    if (!Application::hasActiveEvent() || Application::isIdle())
+         return;
+ 
+     Time currentTime = getCPUTimeUsec() / 1000;

@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>影狐 VidFox · 在 Switch 上看动漫、电影和电视剧</title>
+<meta name="description" content="影狐把开源番剧应用 Kazumi 的规则引擎移植到了 Switch，用 C++ / Rust 重写，播放器基于 mpv。除了动漫，它也能播放 MacCMS 采集站接口的电影和电视剧，推荐和资料来自 Bangumi 与豆瓣。影狐本身不内置任何规则或片源：动漫规则和 Kazumi 一样默认从 Kazumi 官方规则仓库下载，影视订阅由用户自行添加。">
+<meta property="og:title" content="影狐 VidFox · 在 Switch 上看动漫、电影和电视剧">
+<meta property="og:description" content="影狐把开源番剧应用 Kazumi 的规则引擎移植到了 Switch，用 C++ / Rust 重写，播放器基于 mpv。除了动漫，它也能播放 MacCMS 采集站接口的电影和电视剧，推荐和资料来自 Bangumi 与豆瓣。影狐本身不内置任何规则或片源：动漫规则和 Kazumi 一样默认从 Kazumi 官方规则仓库下载，影视订阅由用户自行添加。">
+<meta name="theme-color" content="#141418">
+<link rel="icon" href="assets/logo.svg">
+<link rel="stylesheet" href="assets/site.css">
+<style>:root{--accent:#E07F52}</style>
+</head>
+<body id="top" data-repo="wilsonhuangau/VidFox">
+<nav class="bar"><div class="wrap">
+  <a class="brand" href="#top"><img src="assets/logo.svg" alt="" width="28" height="28">影狐<span>VidFox</span></a>
+  <div class="links"><a href="#features">功能</a><a href="#shots">截图</a><a href="#install">安装</a><a href="#help">帮助</a><a href="#changelog">更新日志</a><a href="https://github.com/wilsonhuangau/VidFox">GitHub</a></div>
+</div></nav>
+
+<header class="hero wrap">
+  <img class="icon" src="assets/logo.svg" alt="影狐" width="128" height="128">
+  <h1>影狐<span>VidFox</span></h1>
+  <p class="tagline">在 Switch 上看动漫、电影和电视剧</p>
+  <div class="cta">
+    <a class="btn primary" href="https://github.com/wilsonhuangau/VidFox/releases/latest">下载最新版 <span data-latest></span></a>
+    <a class="btn" href="https://github.com/wilsonhuangau/VidFox">在 GitHub 上查看</a>
+  </div>
+  <p class="intro">影狐把开源番剧应用 Kazumi 的规则引擎移植到了 Switch，用 C++ / Rust 重写，播放器基于 mpv。除了动漫，它也能播放 MacCMS 采集站接口的电影和电视剧，推荐和资料来自 Bangumi 与豆瓣。影狐本身不内置任何规则或片源：动漫规则和 Kazumi 一样默认从 Kazumi 官方规则仓库下载，影视订阅由用户自行添加。</p>
+  <div class="device"><img src="screenshots/movies.jpg" alt="影狐 截图"></div>
+</header>
+
+<section id="features" class="wrap">
+  <h2>功能</h2>
+  <div class="grid">
+    <div class="card"><h3>三种模式</h3><p>ZL / ZR 在动漫、电影、电视剧之间切换，各有推荐、搜索、收藏、历史和下载。</p></div>
+    <div class="card"><h3>不内置片源</h3><p>影狐只是播放器，安装包里没有规则或采集站；动漫规则默认从 Kazumi 官方规则仓库下载，影视兼容 LibreTV / MoonTV / TVBox 订阅格式，订阅由你自己添加。</p></div>
+    <div class="card"><h3>可播放的源</h3><p>多源并行搜索；后台检测哪些源真的能播，只列出可播放的源并显示速度。电影电视剧的榜单与资料来自豆瓣。</p></div>
+    <div class="card"><h3>跳过广告</h3><p>自动识别并跳过 m3u8 视频里插入的广告片段，下载时也会去掉。</p></div>
+    <div class="card"><h3>离线下载</h3><p>HLS（含加密）与 MP4，可暂停、继续，重启后接着下，离线观看。</p></div>
+    <div class="card"><h3>顺手的播放器</h3><p>硬件解码、0.5–3 倍速、快进快退、画面比例、自动下一集、记住进度。</p></div>
+    <div class="card"><h3>在线更新</h3><p>自动检查 GitHub 新版本，SHA-256 校验后退出即替换。</p></div>
+    <div class="card"><h3>崩溃报告</h3><p>意外退出后一键上传去隐私的报告，帮助修复问题。</p></div>
+  </div>
+</section>
+
+<section id="shots" class="wrap">
+  <h2>截图</h2>
+  <div class="shots">
+      <figure><img src="screenshots/movies.jpg" alt="电影推荐" loading="lazy" data-zoom><figcaption>电影推荐</figcaption></figure>
+      <figure><img src="screenshots/anime.jpg" alt="动漫推荐" loading="lazy" data-zoom><figcaption>动漫推荐</figcaption></figure>
+      <figure><img src="screenshots/detail.jpg" alt="番剧详情" loading="lazy" data-zoom><figcaption>番剧详情</figcaption></figure>
+      <figure><img src="screenshots/schedule.jpg" alt="每日放送" loading="lazy" data-zoom><figcaption>每日放送</figcaption></figure>
+      <figure><img src="screenshots/tv.jpg" alt="电视剧" loading="lazy" data-zoom><figcaption>电视剧</figcaption></figure>
+      <figure><img src="screenshots/settings.jpg" alt="设置" loading="lazy" data-zoom><figcaption>设置</figcaption></figure>
+  </div>
+  
+</section>
+
+<section id="install" class="wrap">
+  <h2>安装</h2>
+  <ol class="steps"><li>在 <a href="https://github.com/wilsonhuangau/VidFox/releases/latest">Releases</a> 下载 <code>VidFox.nro</code>。</li><li>复制到 SD 卡的 <code>/switch/VidFox/VidFox.nro</code>。</li><li><b>按住 R 键启动任意游戏</b>进入 hbmenu（完整模式），再打开影狐。从相册进入的小程序模式内存太少，视频经常无法播放。</li></ol>
+  <p class="dim">完整说明见 <a href="https://github.com/wilsonhuangau/VidFox#readme">README</a>；从源码构建见 <a href="https://github.com/wilsonhuangau/VidFox/blob/main/docs/DEVELOPMENT.md">开发文档</a>。</p>
+</section>
+
+<section id="help" class="wrap">
+  <h2>使用帮助</h2>
+  <h3>按键</h3>
+  <div class="table"><table><thead><tr><th>位置</th><th>按键</th><th>作用</th></tr></thead><tbody>
+    <tr><td>首页</td><td><kbd>ZL / ZR</kbd></td><td>切换 动漫 / 电影 / 电视剧</td></tr>
+    <tr><td>列表</td><td><kbd>A / B</kbd></td><td>打开 / 返回</td></tr>
+    <tr><td>封面卡片</td><td><kbd>X</kbd></td><td>收藏</td></tr>
+    <tr><td>番剧页 · 剧集</td><td><kbd>A / X / Y</kbd></td><td>播放 / 下载 / 下载全部</td></tr>
+    <tr><td>播放器</td><td><kbd>A</kbd></td><td>暂停 / 继续</td></tr>
+    <tr><td>播放器</td><td><kbd>← / →</kbd></td><td>后退 / 前进 10 秒</td></tr>
+    <tr><td>播放器</td><td><kbd>L / R</kbd></td><td>后退 / 前进 90 秒</td></tr>
+    <tr><td>播放器</td><td><kbd>ZL / ZR</kbd></td><td>减速 / 加速</td></tr>
+    <tr><td>播放器</td><td><kbd>↑ / ↓</kbd></td><td>音量</td></tr>
+    <tr><td>播放器</td><td><kbd>Y / −</kbd></td><td>下一集 / 上一集</td></tr>
+    <tr><td>播放器</td><td><kbd>B</kbd></td><td>退出（保存进度）</td></tr>
+  </tbody></table></div>
+  <h3>常见问题</h3>
+  <div class="faq">
+    <details><summary>搜不到或者播放失败？</summary><p>视频来自第三方网站，站点经常失效或限制地区。打开 设置 → 规则 → 检测并测速，影狐会停用失效的源；也可以从你的规则仓库更新规则。需要验证码或 JavaScript 的源在 Switch 上无法使用。</p></details>
+    <details><summary>提示显存不足或播放时退出？</summary><p>请在完整模式下运行（按住 R 启动游戏进入 hbmenu），不要从相册打开。</p></details>
+    <details><summary>第一次打开什么都搜不到？</summary><p>影狐不内置任何片源。动漫模式在 设置 → 规则 按「更新规则」，从规则仓库（默认 Kazumi 官方规则仓库）下载；电影电视剧模式在 设置 → 采集站 → 订阅地址 填入订阅。请只使用你有权访问的内容来源。</p></details>
+    <details><summary>订阅支持哪些格式？</summary><p>在电影或电视剧模式的 设置 → 采集站 → 订阅地址 填入 LibreTV / MoonTV 的 config.json、TVBox 配置或 [{name, api}] 列表的地址。</p></details>
+    <details><summary>崩溃报告会上传什么？</summary><p>只有点「上传」后才发送：版本号、系统版本、崩溃位置和最近 150 行日志，密码、令牌、Cookie 和 IP 后两段会先被去掉。报告公开在 GitHub Issues。</p></details>
+  </div>
+  <p class="dim">没有找到答案？<a href="https://github.com/wilsonhuangau/VidFox/issues">在 GitHub 提交问题</a>。</p>
+</section>
+
+<section id="changelog" class="wrap">
+  <h2>更新日志</h2>
+  <div class="releases" data-releases><p class="dim">正在读取 GitHub Releases…</p></div>
+  <p class="dim"><a href="https://github.com/wilsonhuangau/VidFox/blob/main/CHANGELOG.md">完整更新日志</a> · <a href="https://github.com/wilsonhuangau/VidFox/blob/main/THIRD_PARTY.md">第三方组件与许可证</a></p>
+</section>
+
+<section id="series" class="wrap">
+  <h2>NX Zoo 系列</h2>
+  <p class="lead">同一套设计、同一种手感的 Switch 自制软件。</p>
+  <div class="series">
+    <a class="app current" href="#top" style="--accent:#E07F52">
+      <img src="https://raw.githubusercontent.com/wilsonhuangau/VidFox/main/docs/assets/logo.svg" alt="" width="64" height="64" loading="lazy">
+      <div><b>影狐 <span>VidFox</span></b><small>在 Switch 上看动漫、电影和电视剧</small></div></a>
+    <a class="app" href="https://wilsonhuangau.github.io/Comicat/" style="--accent:#A99BE0">
+      <img src="https://raw.githubusercontent.com/wilsonhuangau/Comicat/main/docs/assets/logo.svg" alt="" width="64" height="64" loading="lazy">
+      <div><b>漫猫 <span>Comicat</span></b><small>在 Switch 上看漫画</small></div></a>
+    <a class="app" href="https://wilsonhuangau.github.io/NiuTV/" style="--accent:#8EAEDC">
+      <img src="https://raw.githubusercontent.com/wilsonhuangau/NiuTV/main/docs/assets/logo.svg" alt="" width="64" height="64" loading="lazy">
+      <div><b>牛影 <span>NiuTV</span></b><small>在 Switch 上看飞牛 NAS 里的电影和剧集</small></div></a>
+    <a class="app" href="https://wilsonhuangau.github.io/SaveSquirrel/" style="--accent:#93C2A0">
+      <img src="https://raw.githubusercontent.com/wilsonhuangau/SaveSquirrel/main/docs/assets/logo.svg" alt="" width="64" height="64" loading="lazy">
+      <div><b>囤囤鼠 <span>SaveSquirrel</span></b><small>自己的 Switch 云存档，再加一个像 Steam 一样的游戏库</small></div></a>
+  </div>
+</section>
+
+<footer class="wrap">
+  <p>影狐只是播放器，不内置、不提供、不存储任何视频、规则或片源；内容来自第三方规则仓库和用户自行添加的订阅，与本项目无关，版权归原作者所有。与任天堂、Kazumi 及各视频站点无关。<br>以 GPL-3.0 许可证开源。</p>
+  <p class="dim">NX Zoo · Nintendo Switch 自制软件系列 · <a href="https://wilsonhuangau.github.io/nx-zoo/">系列主页</a> · <a href="https://github.com/wilsonhuangau">GitHub</a></p>
+</footer>
+<script>// NX Zoo product pages: latest version on the download button, release notes from GitHub, lightbox.
+(function () {
+  const repo = document.body.dataset.repo;
+  const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // Tiny Markdown subset for release notes: headings, bullet lists, bold, code, links.
+  function md(src) {
+    const out = [];
+    let list = false;
+    const inline = (t) => esc(t)
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>')
+      .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, '<a href="$2">$1</a>');
+    for (const raw of String(src || '').split(/\r?\n/)) {
+      const line = raw.trimEnd();
+      const li = /^\s*[-*] (.*)/.exec(line);
+      if (li) { if (!list) { out.push('<ul>'); list = true; } out.push('<li>' + inline(li[1]) + '</li>'); continue; }
+      if (list) { out.push('</ul>'); list = false; }
+      const h = /^#{1,6} (.*)/.exec(line);
+      if (h) out.push('<h4>' + inline(h[1]) + '</h4>');
+      else if (line) out.push('<p>' + inline(line) + '</p>');
+    }
+    if (list) out.push('</ul>');
+    return out.join('');
+  }
+  if (repo) {
+    fetch('https://api.github.com/repos/' + repo + '/releases?per_page=5', { headers: { Accept: 'application/vnd.github+json' } })
+      .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
+      .then((list) => {
+        const box = document.querySelector('[data-releases]');
+        const latest = document.querySelector('[data-latest]');
+        const rel = list.filter((x) => !x.draft);
+        if (latest && rel[0]) latest.textContent = rel[0].tag_name;
+        if (!box) return;
+        if (!rel.length) { box.innerHTML = '<p class="dim center">还没有发布版本。</p>'; return; }
+        box.innerHTML = rel.map((x) => '<div class="release"><h3><a href="' + x.html_url + '">' + esc(x.name || x.tag_name) + '</a><small>' +
+          esc((x.published_at || '').slice(0, 10)) + (x.prerelease ? ' · 预览版' : '') + '</small></h3><div class="body">' + md(x.body) + '</div></div>').join('');
+      })
+      .catch(() => {
+        const box = document.querySelector('[data-releases]');
+        if (box) box.innerHTML = '<p class="dim center">暂时无法读取 GitHub Releases，请查看完整更新日志。</p>';
+      });
+  }
+  document.addEventListener('click', (e) => {
+    const img = e.target.closest('[data-zoom]');
+    if (img) {
+      const z = document.createElement('div');
+      z.className = 'zoom';
+      z.innerHTML = '<img src="' + img.src + '" alt="">';
+      z.addEventListener('click', () => z.remove());
+      document.body.appendChild(z);
+    }
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') document.querySelectorAll('.zoom').forEach((z) => z.remove()); });
+})();
+</script>
+</body>
+</html>

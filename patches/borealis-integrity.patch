@@ -1,0 +1,879 @@
+diff --git a/library/include/borealis.hpp b/library/include/borealis.hpp
+index 694a7e2..cad822d 100644
+--- a/library/include/borealis.hpp
++++ b/library/include/borealis.hpp
+@@ -26,6 +26,7 @@
+ #include <borealis/core/audio.hpp>
+ #include <borealis/core/bind.hpp>
+ #include <borealis/core/box.hpp>
++#include <borealis/core/integrity.hpp>
+ #include <borealis/core/event.hpp>
+ #include <borealis/core/font.hpp>
+ #include <borealis/core/frame_context.hpp>
+diff --git a/library/include/borealis/core/activity.hpp b/library/include/borealis/core/activity.hpp
+index 754fece..c615bfa 100644
+--- a/library/include/borealis/core/activity.hpp
++++ b/library/include/borealis/core/activity.hpp
+@@ -33,6 +33,7 @@ namespace brls
+ // containing a views tree.
+ class Activity
+ {
++    friend class Integrity; // VidFox: borealis-integrity.patch
+   public:
+     Activity();
+     Activity(View* view);
+diff --git a/library/include/borealis/core/application.hpp b/library/include/borealis/core/application.hpp
+index 5263a3d..18cd5c1 100644
+--- a/library/include/borealis/core/application.hpp
++++ b/library/include/borealis/core/application.hpp
+@@ -57,6 +57,20 @@ typedef std::function<View*(void)> XMLViewCreator;
+ 
+ class Application
+ {
++    friend class Integrity; // VidFox: borealis-integrity.patch
++
++  public:
++    // VidFox test hooks (borealis-integrity.patch): run after every main loop iteration;
++    // press a button for one input pass, as if from the controller.
++    static void setFrameHook(std::function<void()> hook);
++    static void injectButton(ControllerButton button);
++    static bool inputsBlocked();
++    static size_t getFocusStackSize();
++
++  private:
++    inline static std::function<void()> frameHook;
++    inline static int injectedButton = -1;
++
+   public:
+     friend class EditTextDialog;
+ 
+diff --git a/library/include/borealis/core/box.hpp b/library/include/borealis/core/box.hpp
+index 6b0282b..bc9e3da 100644
+--- a/library/include/borealis/core/box.hpp
++++ b/library/include/borealis/core/box.hpp
+@@ -60,6 +60,7 @@ enum class Direction
+ // Generic FlexBox layout
+ class Box : public View
+ {
++    friend class Integrity; // VidFox: borealis-integrity.patch
+   public:
+     Box(Axis flexDirection);
+     Box();
+diff --git a/library/include/borealis/core/integrity.hpp b/library/include/borealis/core/integrity.hpp
+new file mode 100644
+index 0000000..c984916
+--- /dev/null
++++ b/library/include/borealis/core/integrity.hpp
+@@ -0,0 +1,71 @@
++/*
++    VidFox patch (patches/borealis-integrity.patch): a registry of live views and activities,
++    and a checker for every raw pointer borealis keeps between frames ("hidden state"):
++
++      Application: currentFocus, repetitionOldFocus, focusStack, deletionPool,
++                   activitiesStack, touch / mouse first responders
++      Activity:    contentView
++      View:        parent (and that the parent really lists the child)
++      Box:         children, lastFocusedView
++      TabFrame:    activeTab           AppletFrame: contentViewStack
++
++    A pointer is only compared against the registry (never dereferenced) until it is known to
++    be live, so a dangling pointer is reported instead of crashing the checker.
++*/
++
++#pragma once
++
++#include <string>
++#include <vector>
++
++namespace brls
++{
++
++class View;
++class Box;
++class Activity;
++
++class Integrity
++{
++  public:
++    enum class Mode
++    {
++        OFF,
++        REPAIR, // log each problem and fix it (default; what the Switch build runs)
++        ABORT, // log the problems and abort (tests)
++    };
++
++    static void viewCreated(View* view);
++    static void viewDestroyed(View* view);
++    static void activityCreated(Activity* activity);
++    static void activityDestroyed(Activity* activity);
++
++    static bool isLive(const View* view);
++    static bool isLive(const Activity* activity);
++    static size_t liveViewCount();
++
++    // Checks everything listed above. With repair, dangling pointers are cleared and a lost
++    // focus is given back to the top activity. Returns one line per problem found.
++    static std::vector<std::string> check(bool repair);
++
++    // Called by the main loop every iteration.
++    static void frameCheck();
++
++    static void setMode(Mode mode);
++    static Mode getMode();
++
++    // Problems found by frameCheck since the start (tests read this).
++    static size_t problemCount();
++    static const std::vector<std::string>& problems();
++    static void clearProblems();
++
++    // Tests only: false makes viewDestroyed skip clearing the pointers, to show that the
++    // checker catches what the clearing prevents.
++    static void setScrub(bool on);
++
++  private:
++    static Activity* owningActivity(View* v);
++    static bool isDescendant(View* v, Box* ancestor);
++};
++
++} // namespace brls
+diff --git a/library/include/borealis/core/view.hpp b/library/include/borealis/core/view.hpp
+index 227cd78..d121263 100644
+--- a/library/include/borealis/core/view.hpp
++++ b/library/include/borealis/core/view.hpp
+@@ -230,6 +230,7 @@ float ntz(float value);
+ // before deletion (in case of a TabLayout for instance)
+ class View
+ {
++    friend class Integrity; // VidFox: borealis-integrity.patch
+   private:
+     ViewBackground background = ViewBackground::NONE;
+ 
+diff --git a/library/include/borealis/views/applet_frame.hpp b/library/include/borealis/views/applet_frame.hpp
+index bd0d7e2..6faa45d 100644
+--- a/library/include/borealis/views/applet_frame.hpp
++++ b/library/include/borealis/views/applet_frame.hpp
+@@ -37,6 +37,7 @@ enum class HeaderStyle
+ // A Horizon settings-like frame, with header and footer (no sidebar)
+ class AppletFrame : public Box
+ {
++    friend class Integrity; // VidFox: borealis-integrity.patch
+   public:
+     AppletFrame();
+     AppletFrame(View* contentView);
+diff --git a/library/include/borealis/views/tab_frame.hpp b/library/include/borealis/views/tab_frame.hpp
+index c8ea147..2bc36b0 100644
+--- a/library/include/borealis/views/tab_frame.hpp
++++ b/library/include/borealis/views/tab_frame.hpp
+@@ -31,6 +31,7 @@ typedef std::function<View*(void)> TabViewCreator;
+ // Only one tab is kept in memory at all times : when switching, the current tab is freed before the the new one is instantiated.
+ class TabFrame : public Box
+ {
++    friend class Integrity; // VidFox: borealis-integrity.patch
+   public:
+     TabFrame();
+ 
+diff --git a/library/lib/core/activity.cpp b/library/lib/core/activity.cpp
+index 00be636..172ea07 100644
+--- a/library/lib/core/activity.cpp
++++ b/library/lib/core/activity.cpp
+@@ -15,6 +15,7 @@
+ */
+ 
+ #include <borealis/core/activity.hpp>
++#include <borealis/core/integrity.hpp>
+ #include <borealis/core/application.hpp>
+ #include <borealis/core/i18n.hpp>
+ 
+@@ -25,11 +26,13 @@ namespace brls
+ 
+ Activity::Activity()
+ {
++    Integrity::activityCreated(this);
+ }
+ 
+ Activity::Activity(View* view)
+     : constructorView(view)
+ {
++    Integrity::activityCreated(this);
+ }
+ 
+ void Activity::setContentView(View* view)
+@@ -176,6 +179,7 @@ View* Activity::getView(std::string id)
+ 
+ Activity::~Activity()
+ {
++    Integrity::activityDestroyed(this);
+     if (this->contentView)
+     {
+         this->contentView->willDisappear();
+diff --git a/library/lib/core/application.cpp b/library/lib/core/application.cpp
+index 7f530e7..d5b6b75 100644
+--- a/library/lib/core/application.cpp
++++ b/library/lib/core/application.cpp
+@@ -25,6 +25,7 @@
+ 
+ #include <algorithm>
+ #include <borealis/core/application.hpp>
++#include <borealis/core/integrity.hpp>
+ #include <borealis/core/animation.hpp>
+ #ifdef __SWITCH__
+ #include <switch.h>
+@@ -220,10 +221,15 @@ bool Application::internalMainLoop()
+     runLoopEvent.fire();
+ 
+     // Free views deletion pool.
+-    // A view deletion might inserts other views to deletionPool
++    // A view deletion might insert other views into deletionPool (and ~View removes itself
++    // from it), so work on a copy; views queued meanwhile are freed next iteration.
+     std::deque<View*> undeletedViews;
+-    for (auto view : Application::deletionPool)
++    std::deque<View*> pool;
++    pool.swap(Application::deletionPool);
++    for (auto view : pool)
+     {
++        if (!Integrity::isLive(view))
++            continue; // deleted meanwhile (by its parent, or queued twice)
+         if (!view->isPtrLocked())
+         {
+             delete view;
+@@ -234,8 +240,14 @@ bool Application::internalMainLoop()
+             brls::Logger::verbose("Application: will delete view: {}", view->describe());
+         }
+     }
++    for (auto view : Application::deletionPool)
++        undeletedViews.push_back(view);
+     Application::deletionPool = undeletedViews;
+ 
++    Integrity::frameCheck();
++    if (Application::frameHook)
++        Application::frameHook();
++
+     if (Application::limitedFrameTime > 0)
+     {
+         Time deltaTime = getCPUTimeUsec() - frameStartTime;
+@@ -400,6 +412,13 @@ void Application::processInput()
+         Application::getAudioPlayer()->play(sound, pitch);
+     }
+ 
++    // Test hook: a button pressed for this one input pass (released on the next).
++    if (Application::injectedButton >= 0 && Application::injectedButton < _BUTTON_MAX)
++    {
++        controllerState.buttons[Application::injectedButton] = true;
++        Application::injectedButton = -1;
++    }
++
+     // Trigger controller events
+     bool repeating                  = false;
+     Time cpuTime = getCPUTimeUsec();
+@@ -812,6 +831,12 @@ bool Application::handleAction(const ActionType type, const int button, const bo
+     if (Application::activitiesStack.empty())
+         return false;
+ 
++    if (Application::currentFocus && !Integrity::isLive(Application::currentFocus))
++    {
++        Logger::error("handleAction: currentFocus was a deleted view, dropped");
++        Application::currentFocus = nullptr;
++    }
++
+     View* hintParent = Application::currentFocus;
+     std::set<int> consumedButtons;
+ 
+@@ -820,7 +845,9 @@ bool Application::handleAction(const ActionType type, const int button, const bo
+ 
+     while (hintParent)
+     {
+-        for (auto& action : hintParent->getActions())
++        // A copy: a listener may register or unregister actions on this view.
++        std::vector<std::shared_ptr<Action>> actions = hintParent->getActions();
++        for (auto& action : actions)
+         {
+             if (action->getType() != type)
+                 continue;
+@@ -833,7 +860,13 @@ bool Application::handleAction(const ActionType type, const int button, const bo
+ 
+             if (action->isAvailable() && (!repeating || action->isAllowRepeating()))
+             {
+-                if (action->getActionListener()(hintParent))
++                bool handled = action->getActionListener()(hintParent);
++                if (handled && !Integrity::isLive(hintParent))
++                {
++                    getAudioPlayer()->play(action->getSound());
++                    return true;
++                }
++                if (handled)
+                 {
+                     setInputType(InputType::GAMEPAD);
+                     if (type == ACTION_GAMEPAD && button == BUTTON_A)
+@@ -843,6 +876,9 @@ bool Application::handleAction(const ActionType type, const int button, const bo
+ 
+                     consumedButtons.insert(action->getButton());
+                 }
++                // The listener may have deleted this view (and its parents) right away.
++                if (!Integrity::isLive(hintParent))
++                    return true;
+             }
+         }
+ 
+@@ -931,11 +967,14 @@ void Application::exit()
+     Application::clear();
+     Logger::info("Exiting: activities deleted");
+ 
+-    // Free views deletion pool
+-    for (auto view : Application::deletionPool)
+-        delete view;
+-
+-    Application::deletionPool.clear();
++    // Free views deletion pool (~View removes a view from the pool, and may queue others)
++    while (!Application::deletionPool.empty())
++    {
++        View* view = Application::deletionPool.front();
++        Application::deletionPool.pop_front();
++        if (Integrity::isLive(view))
++            delete view;
++    }
+     Logger::info("Exiting: deletion pool freed");
+ 
+     Threading::stop();
+@@ -1043,7 +1082,7 @@ bool Application::popActivity(TransitionAnimation animation, std::function<void(
+     {
+         View* newFocus = Application::focusStack[Application::focusStack.size() - 1];
+ 
+-        if (!toShow || newFocus->getParentActivity() == toShow)
++        if (newFocus && (!toShow || newFocus->getParentActivity() == toShow))
+         {
+             Logger::debug("Giving focus to {}, and removing it from the focus stack", newFocus->describe());
+             Application::giveFocus(newFocus);
+@@ -1108,9 +1147,11 @@ void Application::pushActivity(Activity* activity, TransitionAnimation animation
+     Application::blockInputs();
+ 
+     // Focus
+-    if (!Application::activitiesStack.empty() && Application::currentFocus != nullptr)
++    // One entry per covered activity, even with no focus (null): popActivity pops one entry
++    // per activity, so skipping the push would hand a later pop someone else's entry.
++    if (!Application::activitiesStack.empty())
+     {
+-        Logger::debug("Pushing {} to the focus stack", Application::currentFocus->describe());
++        Logger::debug("Pushing {} to the focus stack", Application::currentFocus ? Application::currentFocus->describe() : "null");
+         Application::focusStack.push_back(Application::currentFocus);
+     }
+ 
+@@ -1155,7 +1196,9 @@ void Application::pushActivity(Activity* activity, TransitionAnimation animation
+ 
+ void Application::clear()
+ {
+-    for (Activity* activity : Application::activitiesStack)
++    // Copy: ~Activity removes itself from activitiesStack.
++    std::vector<Activity*> activities = Application::activitiesStack;
++    for (Activity* activity : activities)
+     {
+         activity->willDisappear(true);
+         delete activity;
+@@ -1189,7 +1232,9 @@ std::string Application::getLocale()
+ 
+ void Application::addToFreeQueue(View* view)
+ {
+-    if (std::binary_search(deletionPool.cbegin(), deletionPool.cend(), view))
++    // (was std::binary_search, but the pool is not sorted: a view could be queued twice and
++    // deleted twice)
++    if (std::find(deletionPool.cbegin(), deletionPool.cend(), view) != deletionPool.cend())
+         return;
+ 
+     brls::Logger::verbose("Application::addToFreeQueue {}", view->describe());
+@@ -1471,3 +1516,11 @@ void Application::registerXMLView(std::string name, XMLViewCreator creator)
+ }
+ 
+ } // namespace brls
++
++namespace brls
++{
++void Application::setFrameHook(std::function<void()> hook) { Application::frameHook = std::move(hook); }
++void Application::injectButton(ControllerButton button) { Application::injectedButton = (int)button; }
++bool Application::inputsBlocked() { return Application::blockInputsTokens > 0; }
++size_t Application::getFocusStackSize() { return Application::focusStack.size(); }
++} // namespace brls
+diff --git a/library/lib/core/box.cpp b/library/lib/core/box.cpp
+index 4aaee29..134712d 100644
+--- a/library/lib/core/box.cpp
++++ b/library/lib/core/box.cpp
+@@ -20,6 +20,7 @@
+ 
+ #include <borealis/core/application.hpp>
+ #include <borealis/core/box.hpp>
++#include <borealis/core/integrity.hpp>
+ #include <borealis/core/util.hpp>
+ #include <cmath>
+ #include <fstream>
+@@ -359,6 +360,8 @@ View* Box::getDefaultFocus()
+     if (this->isFocusable())
+         return this;
+ 
++    if (lastFocusedView && !Integrity::isLive(lastFocusedView))
++        lastFocusedView = nullptr;
+     if (lastFocusedView) {
+         View* view = lastFocusedView->getDefaultFocus();
+         if (view)
+diff --git a/library/lib/core/integrity.cpp b/library/lib/core/integrity.cpp
+new file mode 100644
+index 0000000..ef8d685
+--- /dev/null
++++ b/library/lib/core/integrity.cpp
+@@ -0,0 +1,416 @@
++/*
++    VidFox patch (patches/borealis-integrity.patch). See integrity.hpp.
++*/
++
++#include <algorithm>
++#include <borealis/core/activity.hpp>
++#include <borealis/core/application.hpp>
++#include <borealis/core/box.hpp>
++#include <borealis/core/integrity.hpp>
++#include <borealis/core/logger.hpp>
++#include <borealis/core/time.hpp>
++#include <borealis/views/applet_frame.hpp>
++#include <borealis/views/tab_frame.hpp>
++#include <cstdio>
++#include <cstdlib>
++#include <functional>
++#include <mutex>
++#include <unordered_set>
++
++namespace brls
++{
++
++namespace
++{
++    std::mutex registryMutex;
++    std::unordered_set<const View*> liveViews;
++    std::unordered_set<const Activity*> liveActivities;
++
++    Integrity::Mode mode = Integrity::Mode::REPAIR;
++    bool pendingRefocus  = false;
++    bool scrub           = true;
++    std::vector<std::string> found;
++    size_t foundTotal = 0;
++
++    std::string addr(const void* p)
++    {
++        char buf[32];
++        snprintf(buf, sizeof(buf), "%p", p);
++        return buf;
++    }
++
++    std::string name(View* v)
++    {
++        if (!v)
++            return "null";
++        if (!Integrity::isLive(v))
++            return "dangling " + addr(v);
++        return v->describe() + " " + addr(v);
++    }
++}
++
++void Integrity::viewCreated(View* view)
++{
++    std::lock_guard<std::mutex> lock(registryMutex);
++    liveViews.insert(view);
++}
++
++// Called first thing in ~View: nothing borealis keeps may point at the view afterwards.
++void Integrity::viewDestroyed(View* view)
++{
++    {
++        std::lock_guard<std::mutex> lock(registryMutex);
++        liveViews.erase(view);
++    }
++    if (!scrub)
++        return;
++
++    if (Application::currentFocus == view)
++    {
++        // No onFocusLost on a half-destroyed view; the main loop refocuses next iteration.
++        Application::currentFocus = nullptr;
++        pendingRefocus            = true;
++    }
++    if (Application::repetitionOldFocus == view)
++        Application::repetitionOldFocus = nullptr;
++
++    // Keep the focus stack paired with the activity stack: a null entry means "give focus to
++    // the activity's content view" when that activity comes back.
++    for (auto& v : Application::focusStack)
++        if (v == view)
++            v = nullptr;
++
++    auto& pool = Application::deletionPool;
++    pool.erase(std::remove(pool.begin(), pool.end(), view), pool.end());
++
++    for (auto& t : Application::currentTouchState)
++        if (t.view == view)
++            t.view = nullptr;
++    if (Application::currentMouseState.view == view)
++        Application::currentMouseState.view = nullptr;
++
++    Box* parent = view->parent;
++    if (parent && isLive(parent))
++    {
++        if (parent->lastFocusedView == view)
++            parent->lastFocusedView = nullptr;
++        if (auto* tabs = dynamic_cast<TabFrame*>(parent))
++            if (tabs->activeTab == view)
++                tabs->activeTab = nullptr;
++    }
++}
++
++void Integrity::activityCreated(Activity* activity)
++{
++    std::lock_guard<std::mutex> lock(registryMutex);
++    liveActivities.insert(activity);
++}
++
++void Integrity::activityDestroyed(Activity* activity)
++{
++    {
++        std::lock_guard<std::mutex> lock(registryMutex);
++        liveActivities.erase(activity);
++    }
++    auto& stack = Application::activitiesStack;
++    stack.erase(std::remove(stack.begin(), stack.end(), activity), stack.end());
++}
++
++bool Integrity::isLive(const View* view)
++{
++    std::lock_guard<std::mutex> lock(registryMutex);
++    return liveViews.count(view) != 0;
++}
++
++bool Integrity::isLive(const Activity* activity)
++{
++    std::lock_guard<std::mutex> lock(registryMutex);
++    return liveActivities.count(activity) != 0;
++}
++
++size_t Integrity::liveViewCount()
++{
++    std::lock_guard<std::mutex> lock(registryMutex);
++    return liveViews.size();
++}
++
++// The activity (in the stack) whose tree holds v, or nullptr if v is detached, dangling or
++// reaches a dangling ancestor. Only live pointers are dereferenced.
++Activity* Integrity::owningActivity(View* v)
++    {
++        for (int depth = 0; v && depth < 512; depth++)
++        {
++            if (!Integrity::isLive(v))
++                return nullptr;
++            Box* parent = v->parent;
++            if (!parent)
++            {
++                Activity* a = v->parentActivity;
++                if (!a || !Integrity::isLive(a))
++                    return nullptr;
++                auto& stack = Application::activitiesStack;
++                if (std::find(stack.begin(), stack.end(), a) == stack.end())
++                    return nullptr;
++                return a->getContentView() == v ? a : nullptr;
++            }
++            v = parent;
++        }
++        return nullptr;
++    }
++
++bool Integrity::isDescendant(View* v, Box* ancestor)
++    {
++        for (int depth = 0; v && depth < 512; depth++)
++        {
++            if (!Integrity::isLive(v))
++                return false;
++            if (!v->parent)
++                return false;
++            v = v->parent;
++            if (v == ancestor)
++                return true;
++        }
++        return false;
++    }
++
++std::vector<std::string> Integrity::check(bool repair)
++{
++    std::vector<std::string> out;
++    auto problem = [&out](std::string s) { out.push_back(std::move(s)); };
++
++    // ---- activities and their view trees ----
++    auto& stack = Application::activitiesStack;
++    for (auto it = stack.begin(); it != stack.end();)
++    {
++        if (!isLive(*it))
++        {
++            problem("activitiesStack holds a deleted activity " + addr(*it));
++            if (repair)
++            {
++                it = stack.erase(it);
++                continue;
++            }
++        }
++        ++it;
++    }
++
++    std::unordered_set<View*> seen;
++    std::function<void(View*, Box*, int)> walk = [&](View* v, Box* expectedParent, int depth) {
++        if (depth > 256)
++        {
++            problem("view tree deeper than 256 (cycle?) at " + name(v));
++            return;
++        }
++        if (!isLive(v))
++        {
++            problem("Box " + name(expectedParent) + " lists a deleted child " + addr(v));
++            return;
++        }
++        if (!seen.insert(v).second)
++        {
++            problem("view " + name(v) + " appears twice in the trees");
++            return;
++        }
++        if (expectedParent && v->parent != expectedParent)
++            problem("view " + name(v) + " has parent " + name(v->parent) + " but is listed by " + name(expectedParent));
++
++        Box* box = dynamic_cast<Box*>(v);
++        if (!box)
++            return;
++
++        if (View* last = box->lastFocusedView)
++        {
++            if (!isLive(last))
++            {
++                problem("Box " + name(box) + " lastFocusedView is deleted " + addr(last));
++                if (repair)
++                    box->lastFocusedView = nullptr;
++            }
++            else if (!isDescendant(last, box))
++            {
++                problem("Box " + name(box) + " lastFocusedView " + name(last) + " is no longer inside it");
++                if (repair)
++                    box->lastFocusedView = nullptr;
++            }
++        }
++        if (auto* tabs = dynamic_cast<TabFrame*>(box))
++        {
++            if (tabs->activeTab && !isLive(tabs->activeTab))
++            {
++                problem("TabFrame activeTab is deleted " + addr(tabs->activeTab));
++                if (repair)
++                    tabs->activeTab = nullptr;
++            }
++        }
++        if (auto* frame = dynamic_cast<AppletFrame*>(box))
++        {
++            for (View* c : frame->contentViewStack)
++                if (!isLive(c))
++                    problem("AppletFrame contentViewStack holds a deleted view " + addr(c));
++        }
++        for (View* child : box->children)
++            walk(child, box, depth + 1);
++    };
++
++    for (Activity* a : stack)
++    {
++        if (!isLive(a))
++            continue;
++        View* content = a->contentView;
++        if (!content)
++            continue;
++        if (!isLive(content))
++        {
++            problem("activity " + addr(a) + " contentView is deleted " + addr(content));
++            continue;
++        }
++        walk(content, nullptr, 0);
++    }
++
++    // ---- focus ----
++    View* focus = Application::currentFocus;
++    if (focus)
++    {
++        if (!isLive(focus))
++        {
++            problem("currentFocus is a deleted view " + addr(focus));
++            if (repair)
++                Application::currentFocus = nullptr;
++        }
++        else if (!owningActivity(focus))
++        {
++            problem("currentFocus " + name(focus) + " is not inside any open activity");
++            if (repair)
++                Application::currentFocus = nullptr;
++        }
++    }
++    if (repair && !Application::currentFocus && !stack.empty() && isLive(stack.back()))
++    {
++        pendingRefocus = false;
++        Application::giveFocus(stack.back()->getContentView());
++    }
++
++    if (View* r = Application::repetitionOldFocus; r && !isLive(r))
++    {
++        problem("repetitionOldFocus is deleted " + addr(r));
++        if (repair)
++            Application::repetitionOldFocus = nullptr;
++    }
++
++    auto& fs = Application::focusStack;
++    if (!stack.empty() && fs.size() > stack.size() - 1)
++        problem("focusStack has " + std::to_string(fs.size()) + " entries for " + std::to_string(stack.size()) + " activities");
++    for (auto& v : fs)
++    {
++        if (!v)
++            continue;
++        if (!isLive(v))
++        {
++            problem("focusStack holds a deleted view " + addr(v));
++            if (repair)
++                v = nullptr;
++        }
++        else if (!owningActivity(v))
++        {
++            problem("focusStack entry " + name(v) + " is not inside any open activity");
++            if (repair)
++                v = nullptr;
++        }
++    }
++
++    // ---- deletion pool ----
++    auto& pool = Application::deletionPool;
++    std::unordered_set<View*> pooled;
++    for (auto it = pool.begin(); it != pool.end();)
++    {
++        bool bad = false;
++        if (!isLive(*it))
++        {
++            problem("deletionPool holds an already deleted view " + addr(*it));
++            bad = true;
++        }
++        else if (!pooled.insert(*it).second)
++        {
++            problem("deletionPool holds " + name(*it) + " twice");
++            bad = true;
++        }
++        if (bad && repair)
++            it = pool.erase(it);
++        else
++            ++it;
++    }
++
++    // ---- touch / mouse first responders ----
++    for (auto& t : Application::currentTouchState)
++        if (t.view && !isLive(t.view))
++        {
++            problem("touch first responder is deleted " + addr(t.view));
++            if (repair)
++                t.view = nullptr;
++        }
++    if (View* m = Application::currentMouseState.view; m && !isLive(m))
++    {
++        problem("mouse first responder is deleted " + addr(m));
++        if (repair)
++            Application::currentMouseState.view = nullptr;
++    }
++
++    return out;
++}
++
++void Integrity::frameCheck()
++{
++    if (mode == Mode::OFF)
++        return;
++
++    // A focused view was deleted last iteration: hand focus to the top activity.
++    if (pendingRefocus && !Application::currentFocus && !Application::activitiesStack.empty())
++    {
++        Activity* top = Application::activitiesStack.back();
++        if (isLive(top) && top->getContentView())
++        {
++            Logger::warning("integrity: the focused view was deleted, focus goes to the top activity");
++            Application::giveFocus(top->getContentView());
++        }
++    }
++    pendingRefocus = false;
++
++    Time start = getCPUTimeUsec();
++    auto list  = check(mode == Mode::REPAIR);
++    Time took  = getCPUTimeUsec() - start;
++    static Time slowest = 0;
++    if (took > slowest && took > 2000)
++    {
++        slowest = took;
++        Logger::warning("integrity: check took {} us for {} views", (long long)took, liveViewCount());
++    }
++    if (list.empty())
++        return;
++
++    for (auto& p : list)
++    {
++        Logger::error("integrity: {}", p);
++        foundTotal++;
++        if (found.size() < 500)
++            found.push_back(p);
++    }
++    if (mode == Mode::ABORT)
++    {
++        Logger::error("integrity: aborting ({} problems)", list.size());
++        fflush(nullptr);
++        std::abort();
++    }
++}
++
++void Integrity::setMode(Mode m) { mode = m; }
++void Integrity::setScrub(bool on) { scrub = on; }
++Integrity::Mode Integrity::getMode() { return mode; }
++size_t Integrity::problemCount() { return foundTotal; }
++const std::vector<std::string>& Integrity::problems() { return found; }
++void Integrity::clearProblems()
++{
++    found.clear();
++    foundTotal = 0;
++}
++
++} // namespace brls
+diff --git a/library/lib/core/view.cpp b/library/lib/core/view.cpp
+index 59ec77b..b0bb5d1 100644
+--- a/library/lib/core/view.cpp
++++ b/library/lib/core/view.cpp
+@@ -28,6 +28,7 @@
+ #include <borealis/core/animation.hpp>
+ #include <borealis/core/application.hpp>
+ #include <borealis/core/box.hpp>
++#include <borealis/core/integrity.hpp>
+ #include <borealis/core/i18n.hpp>
+ #include <borealis/core/input.hpp>
+ #include <borealis/core/util.hpp>
+@@ -64,6 +65,7 @@ AppletFrameItem::~AppletFrameItem()
+ 
+ View::View()
+ {
++    Integrity::viewCreated(this);
+     // Instantiate and prepare YGNode
+     this->ygNode = YGNodeNew();
+     YGNodeSetContext(this->ygNode, this);
+@@ -1511,6 +1513,10 @@ std::string View::getCustomNavigationRouteId(FocusDirection direction)
+ 
+ View::~View()
+ {
++    // Before anything else: nothing borealis keeps (focus, focus stack, deletion pool,
++    // parent's last-focused child, touch responders) may point here afterwards.
++    Integrity::viewDestroyed(this);
++
+     this->resetClickAnimation();
+ 
+     // Parent userdata
+@@ -1528,9 +1534,8 @@ View::~View()
+         }
+     }
+ 
+-    // Focus sanity check
+-    if (Application::getCurrentFocus() == this)
+-        Application::giveFocus(nullptr);
++    // (The old "focus sanity check" here called giveFocus(nullptr), which does nothing, so a
++    // deleted focused view stayed in currentFocus. Integrity::viewDestroyed handles it.)
+ 
+     Application::tryDeinitFirstResponder(this);
+     for (GestureRecognizer* recognizer : this->gestureRecognizers)
